@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+/api
+/bin/
+*.exe
+*.test
+*.out
+.idea/
+.vscode/
+*.swp

@@ -1,0 +1,18 @@
+services:
+  mrp_erp_api:
+    build: .
+    ports:
+      - "${API_PORT:-8002}:8000"
+    env_file: .env
+    restart: unless-stopped
+    networks:
+      - mrp_api_network
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  mrp_api_network:
+    name: mrp_api_network

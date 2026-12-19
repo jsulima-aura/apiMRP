@@ -1,0 +1,112 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/shopspring/decimal"
+	"mrp-erp-api/internal/mrp"
+)
+
+type mockRepo struct {
+	bom func(context.Context) ([]mrp.BOM, error)
+}
+
+func (m mockRepo) BOM(ctx context.Context) ([]mrp.BOM, error) {
+	if m.bom != nil {
+		return m.bom(ctx)
+	}
+	return nil, nil
+}
+
+func (mockRepo) ProductionOrders(context.Context) ([]mrp.ProductionOrder, error) {
+	return nil, nil
+}
+
+func (mockRepo) Stock(context.Context) ([]mrp.Stock, error) {
+	return []mrp.Stock{{ItemCode: "A", Qty: decimal.New(12345, -3)}}, nil
+}
+
+func (mockRepo) PurchaseOrders(context.Context) ([]mrp.PurchaseOrder, error) {
+	return nil, nil
+}
+
+func get(h http.Handler, path, auth string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("GET", path, nil)
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	return w
+}
+
+func TestHealthAndAuth(t *testing.T) {
+	h := New(mockRepo{}, "valid", time.Second)
+	if w := get(h, "/health", ""); w.Code != 200 || w.Body.String() != `{"status":"ok"}` {
+		t.Fatalf("health: %d %s", w.Code, w.Body)
+	}
+	for path, source := range map[string]string{
+		"/api/v1/bom":                  "wms",
+		"/api/v1/production-orders":    "wms",
+		"/api/v1/wms/stock":            "wms",
+		"/api/v1/nexo/purchase-orders": "nexo",
+	} {
+		t.Run(path, func(t *testing.T) {
+			for _, auth := range []string{"", "Bearer wrong", "Basic valid"} {
+				if w := get(h, path, auth); w.Code != 401 || w.Body.String() != `{"error":"unauthorized"}` {
+					t.Fatalf("auth: %d %s", w.Code, w.Body)
+				}
+			}
+			w := get(h, path, "Bearer valid")
+			var result struct {
+				Source  string           `json:"source"`
+				Fetched time.Time        `json:"fetched_at"`
+				Count   *int             `json:"count"`
+				Data    []map[string]any `json:"data"`
+			}
+			if w.Code != 200 || w.Header().Get("Content-Type") != "application/json" ||
+				json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Source != source ||
+				result.Fetched.IsZero() || result.Fetched.Location() != time.UTC ||
+				result.Data == nil || result.Count == nil || *result.Count != len(result.Data) {
+				t.Fatalf("invalid response: %d %s", w.Code, w.Body)
+			}
+			if path == "/api/v1/wms/stock" && (*result.Count != 1 || result.Data[0]["qty"] != "12.345") {
+				t.Fatalf("invalid stock: %s", w.Body)
+			}
+		})
+	}
+}
+
+func TestDatabaseErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		load   func(context.Context) ([]mrp.BOM, error)
+		status int
+		body   string
+	}{
+		{"database", func(context.Context) ([]mrp.BOM, error) {
+			return nil, errors.New("private connection details")
+		}, 502, `{"error":"database_error"}`},
+		{"timeout", func(ctx context.Context) ([]mrp.BOM, error) {
+			if _, ok := ctx.Deadline(); !ok {
+				return nil, errors.New("missing deadline")
+			}
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}, 504, `{"error":"query_timeout"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := New(mockRepo{tc.load}, "valid", 20*time.Millisecond)
+			w := get(h, "/api/v1/bom", "Bearer valid")
+			if w.Code != tc.status || w.Body.String() != tc.body {
+				t.Fatalf("got %d %s", w.Code, w.Body)
+			}
+		})
+	}
+}
