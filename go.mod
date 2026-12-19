@@ -3,6 +3,7 @@ module mrp-erp-api
 go 1.23.0
 
 require (
+	github.com/DATA-DOG/go-sqlmock v1.5.2
 	github.com/microsoft/go-mssqldb v1.8.0
 	github.com/shopspring/decimal v1.4.0
 )

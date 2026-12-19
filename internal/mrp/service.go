@@ -15,6 +15,9 @@ var productionSQL string
 //go:embed sql/stock.sql
 var stockSQL string
 
+//go:embed sql/items.sql
+var itemsSQL string
+
 //go:embed sql/purchase_orders.sql
 var purchaseSQL string
 
@@ -24,13 +27,18 @@ type Service struct {
 
 func (s Service) BOM(ctx context.Context) ([]BOM, error) {
 	return query(ctx, s.WMS, bomSQL, func(r *sql.Rows, b *BOM) error {
-		return r.Scan(&b.ItemCode, &b.ComponentCode, &b.Qty, &b.Approved)
+		return r.Scan(
+			&b.RecipeID, &b.RecipeName, &b.Revision, &b.IsLastRevision, &b.Approved,
+			&b.Archived, &b.DeletedAtUTC, &b.ItemCode, &b.ItemName, &b.BaseQty, &b.BaseUnit,
+			&b.BOMLineID, &b.OperationID, &b.OutputBOMLineID, &b.ComponentType,
+			&b.ComponentCode, &b.ComponentName, &b.Qty, &b.Unit, &b.QtyType,
+		)
 	})
 }
 
 func (s Service) ProductionOrders(ctx context.Context) ([]ProductionOrder, error) {
 	return query(ctx, s.WMS, productionSQL, func(r *sql.Rows, o *ProductionOrder) error {
-		return r.Scan(&o.OrderNo, &o.ItemCode, &o.Qty)
+		return r.Scan(&o.OrderNo, &o.PlanPublicID, &o.ItemCode, &o.ItemName, &o.Unit, &o.BOMType, &o.Qty)
 	})
 }
 
@@ -40,9 +48,25 @@ func (s Service) Stock(ctx context.Context) ([]Stock, error) {
 	})
 }
 
+func (s Service) Items(ctx context.Context) ([]Item, error) {
+	return query(ctx, s.Nexo, itemsSQL, func(r *sql.Rows, i *Item) error {
+		return r.Scan(
+			&i.ItemCode, &i.ItemName, &i.MaterialGroup, &i.ItemType, &i.Unit,
+			&i.DefaultSupplier, &i.LeadTimeDays, &i.SupplierAvgLeadTimeDays,
+			&i.SupplierPrice, &i.NetPrice, &i.GrossPrice, &i.WarehouseCode,
+			&i.MinQty, &i.MaxQty, &i.Qty, &i.ReservedQty, &i.AvailableQty,
+		)
+	})
+}
+
 func (s Service) PurchaseOrders(ctx context.Context) ([]PurchaseOrder, error) {
 	return query(ctx, s.Nexo, purchaseSQL, func(r *sql.Rows, o *PurchaseOrder) error {
-		return r.Scan(&o.OrderNo, &o.ItemCode, &o.Supplier, &o.Qty, &o.OrderDate, &o.ExpectedDeliveryDate)
+		return r.Scan(
+			&o.OrderNo, &o.Status, &o.Supplier, &o.SupplierNIP,
+			&o.OrderDate, &o.OrderDueDate, &o.ExpectedDeliveryDate, &o.WarehouseCode,
+			&o.LineNo, &o.ItemCode, &o.ItemName, &o.Qty, &o.BaseQty,
+			&o.ReceivedQty, &o.RemainingQty, &o.NetPrice, &o.Notes,
+		)
 	})
 }
 

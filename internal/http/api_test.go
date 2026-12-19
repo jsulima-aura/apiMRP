@@ -32,6 +32,10 @@ func (mockRepo) Stock(context.Context) ([]mrp.Stock, error) {
 	return []mrp.Stock{{ItemCode: "A", Qty: decimal.New(12345, -3)}}, nil
 }
 
+func (mockRepo) Items(context.Context) ([]mrp.Item, error) {
+	return []mrp.Item{{ItemCode: "NEXO-1"}}, nil
+}
+
 func (mockRepo) PurchaseOrders(context.Context) ([]mrp.PurchaseOrder, error) {
 	return nil, nil
 }
@@ -55,6 +59,7 @@ func TestHealthAndAuth(t *testing.T) {
 		"/api/v1/bom":                  "wms",
 		"/api/v1/production-orders":    "wms",
 		"/api/v1/wms/stock":            "wms",
+		"/api/v1/nexo/items":           "nexo",
 		"/api/v1/nexo/purchase-orders": "nexo",
 	} {
 		t.Run(path, func(t *testing.T) {
@@ -75,6 +80,9 @@ func TestHealthAndAuth(t *testing.T) {
 				result.Fetched.IsZero() || result.Fetched.Location() != time.UTC ||
 				result.Data == nil || result.Count == nil || *result.Count != len(result.Data) {
 				t.Fatalf("invalid response: %d %s", w.Code, w.Body)
+			}
+			if path == "/api/v1/nexo/items" && (*result.Count != 1 || result.Data[0]["item_code"] != "NEXO-1") {
+				t.Fatalf("invalid items: %s", w.Body)
 			}
 			if path == "/api/v1/wms/stock" && (*result.Count != 1 || result.Data[0]["qty"] != "12.345") {
 				t.Fatalf("invalid stock: %s", w.Body)
