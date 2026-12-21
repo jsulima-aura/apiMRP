@@ -1,6 +1,6 @@
 # Import ERP w aplikacji MRP — kontrakt API v1
 
-Cel: zaimplementować w MRP ręczny i cykliczny odczyt pięciu zbiorów z InsERT nexo
+Cel: zaimplementować w MRP ręczny i cykliczny odczyt siedmiu zbiorów z InsERT nexo
 i Asiston. API jest bezstanowe i tylko do odczytu. Nie zapisuje danych do MRP,
 nie uruchamia harmonogramu i nie wymaga od klienta dostępu do MSSQL.
 
@@ -23,7 +23,9 @@ Accept: application/json
 | `/api/v1/nexo/items` | `nexo` | Kartoteka w magazynie lub bez magazynu |
 | `/api/v1/nexo/lots` | `nexo` | Otwarta partia magazynowa (`qty > 0`) z terminem ważności i statusem QC |
 | `/api/v1/nexo/purchase-orders` | `nexo` | Pozycja zamówienia do dostawcy (ZD) |
-| `/api/v1/bom` | `wms` | Składnik najnowszej wersji receptury |
+| `/api/v1/nexo/suppliers` | `nexo` | Dostawca z kontaktami, adresem i segmentacją |
+| `/api/v1/bom` | `wms` | Składnik nieusuniętej receptury; `?default=true` ogranicza wynik do domyślnych |
+| `/api/v1/production-orders/statuses` | `wms` | Nagłówek nieusuniętego zlecenia, również zakończonego |
 | `/api/v1/production-orders` | `wms` | Zapotrzebowanie materiałowe otwartej pozycji planu lub zlecenia produkcyjnego |
 
 `GET /health` bez tokenu zwraca `200 {"status":"ok"}`. Sprawdza proces, nie bazy ani autoryzację.
@@ -45,7 +47,10 @@ przyrostowej. HTTP 200, `Content-Type: application/json`. Przykład z fikcyjnymi
     {
       "source_type": "order",
       "order_no": "230/26/ZP",
-      "plan_public_id": null,
+      "order_public_id": "730ef253-8ce8-42df-b477-1af690bfb68a",
+      "plan_no": null,
+      "order_type": "Kontrakt",
+      "plan_public_id": "730ef253-8ce8-42df-b477-1af690bfb68a",
       "position_id": 230,
       "status": "inproduction",
       "planned_start_date": "2026-12-19T00:00:00Z",
@@ -70,7 +75,7 @@ przyrostowej. HTTP 200, `Content-Type: application/json`. Przykład z fikcyjnymi
 
 - `count` jest liczbą wierszy `data`, nie liczbą dokumentów, receptur ani indeksów.
   Pusty wynik: `count: 0`, `data: []`. `fetched_at` to czas przygotowania odpowiedzi
-  w UTC, nie czas ostatniej zmiany danych. Pięć odczytów nie tworzy jednej transakcji.
+  w UTC, nie czas ostatniej zmiany danych. Odczyty nie tworzą jednej transakcji.
 - Poniżej schematy elementów `data` w notacji TypeScript. Wszystkie klucze są obecne.
   `T | null` oznacza brak wartości lub wartość typu `T`. Nie zastępuj `null` zerem.
 - `Decimal` = **string JSON** z kropką dziesiętną, np. `"0"`, `"12.345"`.
@@ -125,6 +130,8 @@ interface MaterialLot {
   lot_id: Int64
   item_code: string
   item_name: string
+  material_group: string | null
+  item_type: string
   unit: string | null
   warehouse_code: string
   warehouse_name: string
@@ -187,6 +194,50 @@ Nie sumuj `remaining_qty` ze stanami bez potwierdzenia zgodności jednostek.
 Do prognozy dostaw uzgodnij statusy otwartych ZD; sam dodatni bilans nie dowodzi,
 że dostawa nadal jest oczekiwana. Przy imporcie sprawdzaj kolizje `(order_no, line_no)`.
 
+## 2b. Dostawcy — `/api/v1/nexo/suppliers`
+
+Jeden wiersz na nieusunięty podmiot z grupy Dostawcy (100000), dokumentów ZD
+lub danych asortymentu dla podmiotów. Zbiór obejmuje także podmioty nieaktywne.
+
+```ts
+interface Supplier {
+  supplier_id: Int64
+  short_name: string
+  name: string | null
+  nip: string | null
+  nip_eu: string | null
+  eu_taxpayer: boolean
+  regon: string | null
+  krs: string | null
+  active: boolean
+  notes: string | null
+  email: string | null
+  emails: string | null
+  phone: string | null
+  phones: string | null
+  website: string | null
+  street: string | null
+  postal_code: string | null
+  city: string | null
+  country: string | null
+  country_code: string | null
+  address_full: string | null
+  groups: string | null
+  tags: string | null
+  flag: string | null
+  delivery_quality: string | null
+  avg_lead_time_days: Decimal | null
+  supplied_items_count: Int64
+  payment_terms_days: Int64 | null
+}
+```
+
+API preferuje podstawowy kontakt i adres. Przy braku telefonu kontaktowego `phone`
+pochodzi z kartoteki. `emails`, `phones`, `groups` i `tags` to teksty z separatorem `; `.
+`delivery_quality` to najczęstsza ocena (przy remisie wyższa waga, potem nazwa).
+`avg_lead_time_days` to średni czas dostawy, `supplied_items_count` liczy różne indeksy,
+a `payment_terms_days` określa termin płatności za zakup.
+
 ## 3. Receptury — `/api/v1/bom`
 
 ```ts
@@ -195,6 +246,8 @@ interface BOMLine {
   recipe_name: string | null
   revision: number
   is_last_revision: boolean
+  is_default: boolean
+  status: string
   approved: boolean
   archived: boolean
   deleted_at_utc: Timestamp | null
@@ -219,9 +272,11 @@ receptury, `component_code` to składnik. Powtórzony składnik może dotyczyć 
 operacji. `output_bom_line_id` może wskazywać wyjście nieobecne w wyniku.
 `base_qty` i `base_unit` opisują recepturę, `qty`, `unit`, `qty_type` opisują składnik.
 
-API filtruje ostatnią rewizję, ale **nie wymaga zatwierdzenia**. Zaimportuj także
-`approved: false`. Zachowaj znaczniki archiwizacji i usunięcia; decyzja o wykorzystaniu
-takich receptur w planowaniu należy do MRP. Nie dziel przez zerowe lub brakujące `base_qty`.
+Bez parametru lub z `?default=false` API zwraca wszystkie nieusunięte rewizje mające
+linie `Material` lub `SemiFinishedProduct`. `is_last_revision` nie jest filtrem.
+`?default=true` zachowuje wszystkie linie receptur z `is_default: true`.
+`approved` i `archived` wynikają z kodu `status` (`Approved`, `Archived`; dla `Draft`
+obie flagi są fałszywe). Nie dziel przez zerowe lub brakujące `base_qty`.
 
 ## 4. Otwarte zapotrzebowanie produkcyjne — `/api/v1/production-orders`
 
@@ -229,7 +284,10 @@ takich receptur w planowaniu należy do MRP. Nie dziel przez zerowe lub brakują
 interface ProductionDemand {
   source_type: "plan" | "order"
   order_no: string
-  plan_public_id: string | null
+  order_public_id: string | null
+  plan_no: string | null
+  order_type: string | null
+  plan_public_id: string
   position_id: Int64
   status: string
   planned_start_date: CalendarDate | null
@@ -261,7 +319,9 @@ Endpoint łączy dwa rozłączne źródła otwartego zapotrzebowania materiałow
 
 Klucz wiersza to `(source_type, position_id, item_code, unit, bom_type)`.
 `order_no` to numer planu lub zlecenia produkcyjnego Asiston, niezwiązany z numerem ZD.
-`plan_public_id` to publiczne ID planu (`null` dla zleceń niepowiązanych z planem).
+`plan_public_id` to publiczne ID planu lub, gdy zlecenie nie ma planu, jego `order_public_id`.
+Wtedy `plan_no` jest `null`. Dla pozycji planu `order_public_id` jest `null`.
+`order_type` to nazwa typu z pozycji planu lub zlecenia.
 `product_code`, `product_name`, `product_qty`, `product_unit` i `batch_no` opisują
 wyrób gotowy (nagłówek pozycji planu / zlecenia; `batch_no` dotyczy zleceń z przypisaną
 partią końcową).
@@ -278,6 +338,36 @@ tego zapotrzebowania ponownie przez BOM.** Decyzję, czy wliczać zlecenia `draf
 lub wybrane plany (np. plany horyzontalne 3-miesięczne), podejmuje aplikacja MRP na
 podstawie `source_type`, `status` i `order_no`.
 
+## 5. Statusy ZLP — `/api/v1/production-orders/statuses`
+
+Pełna lista nieusuniętych zleceń, również anulowanych i zakończonych, malejąco po
+`order_id`. Łącz z zapotrzebowaniem po `order_public_id` dla `source_type: "order"`.
+Bez planu oba pola planu mają wartość `null`. Wyrób i partia dotyczą pierwszej
+nieusuniętej pozycji wyrobu według ID. `updated_at_utc` to czas modyfikacji lub utworzenia zlecenia.
+
+```ts
+interface ProductionOrderStatus {
+  order_id: Int64
+  order_public_id: string
+  order_no: string
+  plan_no: string | null
+  plan_public_id: string | null
+  order_type: string | null
+  status: string
+  planned_start_date: CalendarDate | null
+  planned_end_date: CalendarDate | null
+  deadline_date: CalendarDate | null
+  actual_start_date: Timestamp | null
+  actual_end_date: Timestamp | null
+  product_code: string | null
+  product_name: string | null
+  product_qty: Decimal | null
+  product_unit: string | null
+  batch_no: string | null
+  updated_at_utc: Timestamp
+}
+```
+
 ## Błędy
 
 API odpowiada np. `{"error":"database_error"}`. Pośrednik HTTP może zwrócić
@@ -285,6 +375,7 @@ inny format, np. HTML. Sprawdź status i typ odpowiedzi przed parsowaniem.
 
 | HTTP | `error` | Reakcja klienta |
 |---|---|---|
+| 400 | `invalid_parameter` | Podaj `default` tylko raz jako `true` lub `false`, albo pomiń parametr. |
 | 401 | `unauthorized` | Sprawdź sekret i nagłówek Bearer. Nie ponawiaj automatycznie. |
 | 404 / 405 | `not_found` / `method_not_allowed` | Sprawdź trasę i metodę GET. |
 | 500 | `internal_error` | Zgłoś błąd odpowiedzi API. |
@@ -298,7 +389,7 @@ z zapasem na transfer i uwzględnij niezależny limit pośrednika HTTP.
 1. Użyj tego samego zadania backendowego dla przycisku i harmonogramu. Zablokuj
    równoległe uruchomienie tego samego importu. Ogranicz ręczne uruchamianie
    do uprawnionych użytkowników MRP.
-2. Pobierz pięć zbiorów do obszaru tymczasowego. Dla każdego sprawdź HTTP 200,
+2. Pobierz wymagane zbiory do obszaru tymczasowego. Dla każdego sprawdź HTTP 200,
    właściwe `source`, poprawność `fetched_at`, tablicę `data`, `count === data.length`
    i wymagane typy. Dopuszczaj dodatkowe pola. Nie zamieniaj błędu na pusty zbiór.
 3. Powiąż symbol surowca Asiston z `item_code` nexo tylko przy jednoznacznym

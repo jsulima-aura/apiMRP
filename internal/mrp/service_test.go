@@ -17,18 +17,19 @@ func TestBOMWithMissingLinks(t *testing.T) {
 	}
 	defer wms.Close()
 	rows := sqlmock.NewRows([]string{
-		"recipe_id", "recipe_name", "revision", "is_last_revision", "approved", "archived",
+		"recipe_id", "recipe_name", "revision", "is_last_revision", "is_default", "status", "approved", "archived",
 		"deleted_at_utc", "item_code", "item_name", "base_qty", "base_unit", "bom_line_id",
 		"operation_id", "output_bom_line_id", "component_type", "component_code", "component_name",
 		"qty", "unit", "qty_type",
-	}).AddRow(12, "R", 3, true, false, false, nil, nil, nil, nil, nil,
+	}).AddRow(12, "R", 1, false, true, "Approved", true, false, nil, nil, nil, nil, nil,
 		23, 45, nil, "SemiFinishedProduct", "S1", "Profil", "1.125", "kg", "Fixed")
 	mock.ExpectQuery(`FROM production_recipes`).WillReturnRows(rows)
 	items, err := (Service{WMS: wms}).BOM(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 1 || items[0].Approved || !items[0].IsLastRevision || items[0].BaseQty.Valid ||
+	if len(items) != 1 || !items[0].Approved || items[0].IsLastRevision || items[0].BaseQty.Valid ||
+		!items[0].IsDefault || items[0].Status != "Approved" ||
 		items[0].ItemCode != nil || items[0].ComponentCode == nil || *items[0].ComponentCode != "S1" ||
 		items[0].Qty.String() != "1.125" || items[0].OperationID != 45 {
 		t.Fatalf("unexpected BOM: %+v", items)
@@ -44,17 +45,17 @@ func TestProductionOrderDemand(t *testing.T) {
 	start := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
 	end := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
 	columns := []string{
-		"source_type", "order_no", "plan_public_id", "position_id", "status",
+		"source_type", "order_no", "order_public_id", "plan_no", "order_type", "plan_public_id", "position_id", "status",
 		"planned_start_date", "planned_end_date", "deadline_date",
 		"product_code", "product_name", "product_qty", "product_unit", "batch_no",
 		"item_code", "item_name", "unit", "bom_type",
 		"qty", "issued_qty", "remaining_qty",
 	}
 	rows := sqlmock.NewRows(columns).
-		AddRow("plan", "P1", "001", 10, "new", start, end, end,
+		AddRow("plan", "P1", nil, "P1", "Kontrakt", "001", 10, "new", start, end, end,
 			"FG1", "Produkt 1", "500", "szt", nil,
 			"M1", "Blacha", "kg", "Material", []byte("123.456789"), "0", []byte("123.456789")).
-		AddRow("order", "230/26/ZP", nil, 230, "inproduction", start, end, end,
+		AddRow("order", "230/26/ZP", "002", nil, "Produkcja Brand", "002", 230, "inproduction", start, end, end,
 			"FG2", "Produkt 2", "100", "szt", "/28112026331",
 			"M2", "Butelka", "szt", "Material", "100", "98", "2")
 	mock.ExpectQuery(`FROM production_plans`).WillReturnRows(rows)
@@ -73,6 +74,7 @@ func TestProductionOrderDemand(t *testing.T) {
 	want := []map[string]any{
 		{
 			"source_type": "plan", "order_no": "P1", "plan_public_id": "001",
+			"order_public_id": nil, "plan_no": "P1", "order_type": "Kontrakt",
 			"position_id": float64(10), "status": "new",
 			"planned_start_date": "2026-12-21T00:00:00Z", "planned_end_date": "2026-12-23T00:00:00Z",
 			"deadline_date": "2026-12-23T00:00:00Z",
@@ -81,7 +83,8 @@ func TestProductionOrderDemand(t *testing.T) {
 			"qty": "123.456789", "issued_qty": "0", "remaining_qty": "123.456789",
 		},
 		{
-			"source_type": "order", "order_no": "230/26/ZP", "plan_public_id": nil,
+			"source_type": "order", "order_no": "230/26/ZP", "plan_public_id": "002",
+			"order_public_id": "002", "plan_no": nil, "order_type": "Produkcja Brand",
 			"position_id": float64(230), "status": "inproduction",
 			"planned_start_date": "2026-12-21T00:00:00Z", "planned_end_date": "2026-12-23T00:00:00Z",
 			"deadline_date": "2026-12-23T00:00:00Z",
@@ -95,6 +98,57 @@ func TestProductionOrderDemand(t *testing.T) {
 	}
 }
 
+func TestProductionOrderStatuses(t *testing.T) {
+	wms, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wms.Close()
+	updated := time.Date(2026, 12, 21, 14, 30, 0, 0, time.UTC)
+	rows := sqlmock.NewRows([]string{
+		"order_id", "order_public_id", "order_no", "plan_no", "plan_public_id", "order_type", "status",
+		"planned_start_date", "planned_end_date", "deadline_date", "actual_start_date", "actual_end_date",
+		"product_code", "product_name", "product_qty", "product_unit", "batch_no", "updated_at_utc",
+	}).AddRow(9, "009", "Z9", nil, nil, "Kontrakt", "finished", nil, nil, nil, nil, updated,
+		"FG", "Produkt", "10.5", "kg", "B1", updated)
+	mock.ExpectQuery(`FROM production_orders AS ord`).WillReturnRows(rows)
+	got, err := (Service{WMS: wms}).ProductionOrderStatuses(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].OrderPublicID != "009" || got[0].PlanPublicID != nil ||
+		got[0].Status != "finished" || got[0].ActualEndDate == nil || !got[0].UpdatedAtUTC.Equal(updated) ||
+		!got[0].ProductQty.Valid || got[0].ProductQty.Decimal.String() != "10.5" {
+		t.Fatalf("unexpected status: %+v", got)
+	}
+}
+
+func TestSuppliers(t *testing.T) {
+	nexo, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nexo.Close()
+	rows := sqlmock.NewRows([]string{
+		"supplier_id", "short_name", "name", "nip", "nip_eu", "eu_taxpayer", "regon", "krs", "active", "notes",
+		"email", "emails", "phone", "phones", "website", "street", "postal_code", "city", "country", "country_code",
+		"address_full", "groups", "tags", "flag", "delivery_quality", "avg_lead_time_days", "supplied_items_count", "payment_terms_days",
+	}).AddRow(1, "Firma", nil, "001", nil, false, nil, nil, true, nil,
+		"a@example.org", "a@example.org; b@example.org", "123", nil, nil, nil, nil, "Gdynia", nil, "PL",
+		nil, "Dostawcy", nil, nil, "A", "2.5", 3, 14)
+	mock.ExpectQuery(`FROM ModelDanychContainer\.PodmiotGrupa`).WillReturnRows(rows)
+	got, err := (Service{Nexo: nexo}).Suppliers(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Email == nil || *got[0].Email != "a@example.org" ||
+		got[0].City == nil || *got[0].City != "Gdynia" || got[0].Groups == nil || *got[0].Groups != "Dostawcy" ||
+		got[0].AvgLeadTimeDays.Decimal.String() != "2.5" || got[0].SuppliedItemsCount != 3 ||
+		got[0].PaymentTermsDays == nil || *got[0].PaymentTermsDays != 14 {
+		t.Fatalf("unexpected supplier: %+v", got)
+	}
+}
+
 func TestLots(t *testing.T) {
 	nexo, mock, err := sqlmock.New()
 	if err != nil {
@@ -104,14 +158,14 @@ func TestLots(t *testing.T) {
 	expiry := time.Date(2028, 9, 21, 0, 0, 0, 0, time.UTC)
 	receipt := time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)
 	columns := []string{
-		"lot_id", "item_code", "item_name", "unit", "warehouse_code", "warehouse_name",
+		"lot_id", "item_code", "item_name", "material_group", "item_type", "unit", "warehouse_code", "warehouse_name",
 		"lot_number", "expiry_date", "receipt_date", "qc_status",
 		"qty", "reserved_qty", "available_qty",
 	}
 	rows := sqlmock.NewRows(columns).
-		AddRow(116766, "A", "Surowiec A", "kg", "MGS", "Magazyn Surowców",
+		AddRow(116766, "A", "Surowiec A", "Oleje", "Towar", "kg", "MGS", "Magazyn Surowców",
 			"LOT-01", expiry, receipt, "released", []byte("510.5"), "15", []byte("495.5")).
-		AddRow(116767, "B", "Surowiec B", nil, "MKJ", "Magazyn Kontroli Jakości",
+		AddRow(116767, "B", "Surowiec B", nil, "Towar", nil, "MKJ", "Magazyn Kontroli Jakości",
 			nil, nil, receipt, "pending_qc", "10", "0", "10")
 	mock.ExpectQuery(`FROM ModelDanychContainer\.Przychody`).WillReturnRows(rows)
 	lots, err := (Service{Nexo: nexo}).Lots(context.Background())
@@ -129,12 +183,14 @@ func TestLots(t *testing.T) {
 	want := []map[string]any{
 		{
 			"lot_id": float64(116766), "item_code": "A", "item_name": "Surowiec A", "unit": "kg",
+			"material_group": "Oleje", "item_type": "Towar",
 			"warehouse_code": "MGS", "warehouse_name": "Magazyn Surowców",
 			"lot_number": "LOT-01", "expiry_date": "2028-09-21T00:00:00Z", "receipt_date": "2026-11-29T00:00:00Z",
 			"qc_status": "released", "qty": "510.5", "reserved_qty": "15", "available_qty": "495.5",
 		},
 		{
 			"lot_id": float64(116767), "item_code": "B", "item_name": "Surowiec B", "unit": nil,
+			"material_group": nil, "item_type": "Towar",
 			"warehouse_code": "MKJ", "warehouse_name": "Magazyn Kontroli Jakości",
 			"lot_number": nil, "expiry_date": nil, "receipt_date": "2026-11-29T00:00:00Z",
 			"qc_status": "pending_qc", "qty": "10", "reserved_qty": "0", "available_qty": "10",

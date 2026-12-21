@@ -20,6 +20,8 @@ SELECT
     lb.Partia_Id AS lot_id,
     a.Symbol AS item_code,
     a.Nazwa AS item_name,
+    g.Nazwa AS material_group,
+    ra.Nazwa AS item_type,
     jm.Symbol AS unit,
     m.Symbol AS warehouse_code,
     m.Nazwa AS warehouse_name,
@@ -42,6 +44,7 @@ FROM lot_balances lb
 JOIN ModelDanychContainer.Partie pa ON pa.Id = lb.Partia_Id
 JOIN ModelDanychContainer.Asortymenty a ON a.Id = lb.Asortyment_Id
 JOIN ModelDanychContainer.RodzajeAsortymentu ra ON ra.Id = a.Rodzaj_Id
+LEFT JOIN ModelDanychContainer.GrupyAsortymentu g ON g.Id = a.Grupa_Id
 JOIN ModelDanychContainer.Magazyny m ON m.Id = lb.Magazyn_Id
 LEFT JOIN ModelDanychContainer.JednostkiMiarAsortymentow jma ON jma.AsortymentPodstawowej_Id = a.Id
 LEFT JOIN ModelDanychContainer.JednostkiMiar jm ON jm.Id = jma.JednostkaMiary_Id

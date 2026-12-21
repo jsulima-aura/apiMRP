@@ -2,9 +2,9 @@
 
 Bezstanowe API tylko do odczytu (Go 1.23+). Import ręczny i harmonogram obsługuje MRP.
 Nexo korzysta z docelowych zapytań dla [kartotek](./internal/mrp/sql/items.sql),
-[partii magazynowych](./internal/mrp/sql/lots.sql)
+[partii magazynowych](./internal/mrp/sql/lots.sql), [dostawców](./internal/mrp/sql/suppliers.sql)
 i [zamówień do dostawców](./internal/mrp/sql/purchase_orders.sql).
-Asiston udostępnia [BOM](./internal/mrp/sql/bom.sql) i [otwarte zapotrzebowanie produkcyjne](./internal/mrp/sql/production_orders.sql).
+Asiston udostępnia [BOM](./internal/mrp/sql/bom.sql), [statusy ZLP](./internal/mrp/sql/production_order_statuses.sql) i [otwarte zapotrzebowanie produkcyjne](./internal/mrp/sql/production_orders.sql).
 Tylko `/api/v1/wms/stock` nadal zwraca zero wierszy po udanym połączeniu z MSSQL.
 Nie uruchamiaj importu stanów WMS przed podmianą tego zapytania.
 
@@ -71,15 +71,18 @@ Wszystkie trasy używają GET. Tylko `/health` nie wymaga nagłówka
 
 | Trasa | Źródło | Docelowe dane |
 | --- | --- | --- |
-| `/api/v1/bom` | wms | Najnowsze BOM, także niezatwierdzone |
+| `/api/v1/bom` | wms | Wszystkie nieusunięte rewizje z liniami BOM lub tylko domyślne (`?default=true`) |
+| `/api/v1/production-orders/statuses` | wms | Statusy wszystkich nieusuniętych zleceń bez rozwijania materiałów |
+| `/api/v1/nexo/suppliers` | nexo | Dostawcy z kontaktami, adresem, segmentacją i parametrami dostaw |
 | `/api/v1/production-orders` | wms | Otwarte zapotrzebowanie materiałowe planów i zleceń z datami, statusem, wyrobem gotowym i saldem `remaining_qty` |
 | `/api/v1/wms/stock` | wms | Indeksy, stany, minima i maksima (niegotowe — użyj `/api/v1/nexo/items` i `/api/v1/nexo/lots`) |
 | `/api/v1/nexo/items` | nexo | Kartoteki towarowe, domyślni dostawcy, ceny i stany według magazynu |
 | `/api/v1/nexo/lots` | nexo | Otwarte partie magazynowe z numerem partii, terminem ważności, saldami i `qc_status` |
 | `/api/v1/nexo/purchase-orders` | nexo | Pozycje wszystkich ZD, dostawcy, ilości i daty |
 
-BOM: każdy wiersz to materiał lub półprodukt ostatniej wersji receptury.
-Zapytanie nie odrzuca receptur niezatwierdzonych, archiwalnych ani oznaczonych jako usunięte.
+BOM: każdy wiersz to materiał lub półprodukt nieusuniętej receptury.
+`status` określa `approved` i `archived`. `?default=true` wybiera `is_default: true`,
+`?default=false` wyłącza filtr. Inna lub powtórzona wartość daje HTTP 400 `invalid_parameter`.
 `base_qty` i `base_unit` dotyczą receptury, `qty` i `unit` dotyczą składnika.
 
 Zlecenia i plany: trasa `/api/v1/production-orders` łączy otwarte pozycje planów
@@ -89,6 +92,18 @@ i `finished_incompatible`). Zwraca status, daty (`planned_start_date`, `planned_
 `deadline_date`), nagłówek wyrobu gotowego (`product_code`, `product_name`, `product_qty`,
 `product_unit`, `batch_no`) oraz ilości materiału: `qty`, `issued_qty` (wydane/zużyte)
 i `remaining_qty` (`max(0, qty - issued_qty)`).
+`order_type` pochodzi z pozycji planu lub zlecenia. `plan_public_id` zawsze jest tekstem:
+dla zlecenia bez planu to `order_public_id` przy `plan_no: null`.
+
+Statusy ZLP: jeden wiersz na `order_id`, z `order_public_id`, `order_no`, `order_type`,
+`status`, datami planowanymi, `deadline_date`, `actual_start_date`, `actual_end_date`,
+wyrobem, partią i `updated_at_utc`. Bez planu `plan_no` i `plan_public_id` są tutaj `null`.
+
+Dostawcy: `supplier_id`, `short_name`, `name`, `nip`, `nip_eu`, `eu_taxpayer`, `regon`,
+`krs`, `active`, `notes`, `email`, `emails`, `phone`, `phones`, `website`, `street`,
+`postal_code`, `city`, `country`, `country_code`, `address_full`, `groups`, `tags`, `flag`,
+`delivery_quality`, `avg_lead_time_days`, `supplied_items_count` i `payment_terms_days`.
+Szczegóły typów i wartości opcjonalnych opisuje [kontrakt API](./API-MRP.md).
 
 Kartoteki: jeden wiersz na parę `item_code` i `warehouse_code`. Towar bez stanów
 i limitów ma `warehouse_code: null`. Brak wartości pozostaje `null`, a zero to `"0"`
@@ -100,7 +115,7 @@ dostawcy (`default_supplier`). `supplier_price` to cena deklarowana przez dostaw
 a `net_price` i `gross_price` pochodzą z cennika bazowego z preferencją jednostki podstawowej.
 
 Partie: `/api/v1/nexo/lots` zwraca otwarte partie (`qty > 0`) z `Partie` + `Przychody` − `Rozchody`
-dla pary `(lot_id, warehouse_code)`, wraz z numerem partii (`lot_number`), terminem ważności
+dla pary `(lot_id, warehouse_code)`, wraz z `material_group`, `item_type`, numerem partii (`lot_number`), terminem ważności
 (`expiry_date`), datą przyjęcia (`receipt_date`), saldami (`qty`, `reserved_qty`, `available_qty`)
 oraz `qc_status` mapowanym z kodu magazynu (`MKJ` -> `pending_qc`, `KWR` -> `quarantine`,
 `MGO` -> `rejected`, `MP` -> `receiving`, `MLB` -> `lab`, `MPRZ` -> `retention`, pozostałe -> `released`).
@@ -121,6 +136,9 @@ $token = Read-Host 'API_TOKEN' -AsSecureString
 $headers = @{ Authorization = "Bearer $([System.Net.NetworkCredential]::new('', $token).Password)" }
 Invoke-RestMethod "$base/health"
 Invoke-RestMethod "$base/api/v1/bom" -Headers $headers
+Invoke-RestMethod "$base/api/v1/bom?default=true" -Headers $headers
+Invoke-RestMethod "$base/api/v1/production-orders/statuses" -Headers $headers
+Invoke-RestMethod "$base/api/v1/nexo/suppliers" -Headers $headers
 Invoke-RestMethod "$base/api/v1/production-orders" -Headers $headers
 Invoke-RestMethod "$base/api/v1/wms/stock" -Headers $headers
 Invoke-RestMethod "$base/api/v1/nexo/items" -Headers $headers

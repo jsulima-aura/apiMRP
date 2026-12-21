@@ -2,6 +2,9 @@ WITH plan_demand AS (
     SELECT
         N'plan' AS source_type,
         [plan].Number AS order_no,
+        CAST(NULL AS char(36)) AS order_public_id,
+        [plan].Number AS plan_no,
+        order_type.Name AS order_type,
         [plan].PublicId AS plan_public_id,
         position.Id AS position_id,
         position_status.Code AS status,
@@ -25,6 +28,7 @@ WITH plan_demand AS (
     FROM production_plans AS [plan]
     JOIN production_plans_statuses AS plan_status ON plan_status.Id = [plan].StatusId
     JOIN production_plan_positions AS position ON position.PlanId = [plan].Id
+    LEFT JOIN production_order_types AS order_type ON order_type.Id = position.OrderTypeId
     JOIN production_plan_position_statuses AS position_status ON position_status.Id = position.StatusId
     JOIN production_recipes AS recipe ON recipe.Id = position.RecipeId
     LEFT JOIN products_products AS fg ON fg.Id = recipe.ProductId
@@ -39,7 +43,7 @@ WITH plan_demand AS (
       AND position_status.Code NOT IN (N'cancelled', N'completed')
       AND position.OrderId IS NULL
     GROUP BY
-        [plan].Id, [plan].Number, [plan].PublicId, position.Id, position_status.Code,
+        [plan].Id, [plan].Number, [plan].PublicId, position.Id, position_status.Code, order_type.Name,
         [plan].PlannedStart, [plan].PlannedEnd, position.DeadlineDateUtc,
         fg.Symbol, fg.Name, position.Quantity, fg_unit.MeasureUnit,
         material.Symbol, material.Name, unit.MeasureUnit, bom.Type
@@ -48,7 +52,10 @@ order_demand AS (
     SELECT
         N'order' AS source_type,
         ord.Number AS order_no,
-        [plan].PublicId AS plan_public_id,
+        ord.PublicId AS order_public_id,
+        [plan].Number AS plan_no,
+        order_type.Name AS order_type,
+        ISNULL([plan].PublicId, ord.PublicId) AS plan_public_id,
         ord.Id AS position_id,
         order_status.Code AS status,
         CAST(ord.PlannedStartDateUtc AS date) AS planned_start_date,
@@ -66,6 +73,7 @@ order_demand AS (
         SUM(bom.Quantity) AS qty,
         SUM(ISNULL(tx.issued_qty, 0)) AS issued_qty
     FROM production_orders AS ord
+    LEFT JOIN production_order_types AS order_type ON order_type.Id = ord.OrderTypeId
     JOIN production_order_statuses AS order_status ON order_status.Id = ord.StatusId
     LEFT JOIN production_plans AS [plan] ON [plan].Id = ord.PlanId
     OUTER APPLY (
@@ -95,7 +103,7 @@ order_demand AS (
     WHERE ord.DateDeletedUtc IS NULL
       AND order_status.Code NOT IN (N'finished', N'cancelled', N'finished_incompatible')
     GROUP BY
-        ord.Id, ord.Number, [plan].PublicId, order_status.Code,
+        ord.Id, ord.Number, ord.PublicId, [plan].Number, [plan].PublicId, order_status.Code, order_type.Name,
         ord.PlannedStartDateUtc, ord.PlannedEndDateUtc, ord.DeadlineDateUtc,
         fg_info.product_code, fg_info.product_name, fg_info.product_qty, fg_info.product_unit, fg_info.batch_no,
         material.Symbol, material.Name, unit.MeasureUnit, bom.Type
@@ -108,6 +116,9 @@ combined AS (
 SELECT
     source_type,
     order_no,
+    order_public_id,
+    plan_no,
+    order_type,
     plan_public_id,
     position_id,
     status,

@@ -11,6 +11,8 @@ type BOM struct {
 	RecipeName      *string             `json:"recipe_name"`
 	Revision        int                 `json:"revision"`
 	IsLastRevision  bool                `json:"is_last_revision"`
+	IsDefault       bool                `json:"is_default"`
+	Status          string              `json:"status"`
 	Approved        bool                `json:"approved"`
 	Archived        bool                `json:"archived"`
 	DeletedAtUTC    *time.Time          `json:"deleted_at_utc"`
@@ -32,7 +34,10 @@ type BOM struct {
 type ProductionOrder struct {
 	SourceType       string              `json:"source_type"`
 	OrderNo          string              `json:"order_no"`
-	PlanPublicID     *string             `json:"plan_public_id"`
+	OrderPublicID    *string             `json:"order_public_id"`
+	PlanNo           *string             `json:"plan_no"`
+	OrderType        *string             `json:"order_type"`
+	PlanPublicID     string              `json:"plan_public_id"`
 	PositionID       int64               `json:"position_id"`
 	Status           string              `json:"status"`
 	PlannedStartDate *time.Time          `json:"planned_start_date"`
@@ -52,10 +57,64 @@ type ProductionOrder struct {
 	RemainingQty     decimal.Decimal     `json:"remaining_qty"`
 }
 
+type ProductionOrderStatus struct {
+	OrderID          int64               `json:"order_id"`
+	OrderPublicID    string              `json:"order_public_id"`
+	OrderNo          string              `json:"order_no"`
+	PlanNo           *string             `json:"plan_no"`
+	PlanPublicID     *string             `json:"plan_public_id"`
+	OrderType        *string             `json:"order_type"`
+	Status           string              `json:"status"`
+	PlannedStartDate *time.Time          `json:"planned_start_date"`
+	PlannedEndDate   *time.Time          `json:"planned_end_date"`
+	DeadlineDate     *time.Time          `json:"deadline_date"`
+	ActualStartDate  *time.Time          `json:"actual_start_date"`
+	ActualEndDate    *time.Time          `json:"actual_end_date"`
+	ProductCode      *string             `json:"product_code"`
+	ProductName      *string             `json:"product_name"`
+	ProductQty       decimal.NullDecimal `json:"product_qty"`
+	ProductUnit      *string             `json:"product_unit"`
+	BatchNo          *string             `json:"batch_no"`
+	UpdatedAtUTC     time.Time           `json:"updated_at_utc"`
+}
+
+type Supplier struct {
+	SupplierID         int64               `json:"supplier_id"`
+	ShortName          string              `json:"short_name"`
+	Name               *string             `json:"name"`
+	NIP                *string             `json:"nip"`
+	NIPEU              *string             `json:"nip_eu"`
+	EUTaxpayer         bool                `json:"eu_taxpayer"`
+	REGON              *string             `json:"regon"`
+	KRS                *string             `json:"krs"`
+	Active             bool                `json:"active"`
+	Notes              *string             `json:"notes"`
+	Email              *string             `json:"email"`
+	Emails             *string             `json:"emails"`
+	Phone              *string             `json:"phone"`
+	Phones             *string             `json:"phones"`
+	Website            *string             `json:"website"`
+	Street             *string             `json:"street"`
+	PostalCode         *string             `json:"postal_code"`
+	City               *string             `json:"city"`
+	Country            *string             `json:"country"`
+	CountryCode        *string             `json:"country_code"`
+	AddressFull        *string             `json:"address_full"`
+	Groups             *string             `json:"groups"`
+	Tags               *string             `json:"tags"`
+	Flag               *string             `json:"flag"`
+	DeliveryQuality    *string             `json:"delivery_quality"`
+	AvgLeadTimeDays    decimal.NullDecimal `json:"avg_lead_time_days"`
+	SuppliedItemsCount int64               `json:"supplied_items_count"`
+	PaymentTermsDays   *int64              `json:"payment_terms_days"`
+}
+
 type Lot struct {
 	LotID         int64           `json:"lot_id"`
 	ItemCode      string          `json:"item_code"`
 	ItemName      string          `json:"item_name"`
+	MaterialGroup *string         `json:"material_group"`
+	ItemType      string          `json:"item_type"`
 	Unit          *string         `json:"unit"`
 	WarehouseCode string          `json:"warehouse_code"`
 	WarehouseName string          `json:"warehouse_name"`

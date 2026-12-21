@@ -28,6 +28,14 @@ func (mockRepo) ProductionOrders(context.Context) ([]mrp.ProductionOrder, error)
 	return nil, nil
 }
 
+func (mockRepo) ProductionOrderStatuses(context.Context) ([]mrp.ProductionOrderStatus, error) {
+	return nil, nil
+}
+
+func (mockRepo) Suppliers(context.Context) ([]mrp.Supplier, error) {
+	return nil, nil
+}
+
 func (mockRepo) Stock(context.Context) ([]mrp.Stock, error) {
 	return []mrp.Stock{{ItemCode: "A", Qty: decimal.New(12345, -3)}}, nil
 }
@@ -60,12 +68,14 @@ func TestHealthAndAuth(t *testing.T) {
 		t.Fatalf("health: %d %s", w.Code, w.Body)
 	}
 	for path, source := range map[string]string{
-		"/api/v1/bom":                  "wms",
-		"/api/v1/production-orders":    "wms",
-		"/api/v1/wms/stock":            "wms",
-		"/api/v1/nexo/items":           "nexo",
-		"/api/v1/nexo/lots":            "nexo",
-		"/api/v1/nexo/purchase-orders": "nexo",
+		"/api/v1/bom":                        "wms",
+		"/api/v1/production-orders":          "wms",
+		"/api/v1/production-orders/statuses": "wms",
+		"/api/v1/nexo/suppliers":             "nexo",
+		"/api/v1/wms/stock":                  "wms",
+		"/api/v1/nexo/items":                 "nexo",
+		"/api/v1/nexo/lots":                  "nexo",
+		"/api/v1/nexo/purchase-orders":       "nexo",
 	} {
 		t.Run(path, func(t *testing.T) {
 			for _, auth := range []string{"", "Bearer wrong", "Basic valid"} {
@@ -96,6 +106,30 @@ func TestHealthAndAuth(t *testing.T) {
 				t.Fatalf("invalid stock: %s", w.Body)
 			}
 		})
+	}
+}
+
+func TestBOMDefaultFilter(t *testing.T) {
+	h := New(mockRepo{bom: func(context.Context) ([]mrp.BOM, error) {
+		return []mrp.BOM{{RecipeID: 1}, {RecipeID: 2, IsDefault: true}, {RecipeID: 2, IsDefault: true}}, nil
+	}}, "valid", time.Second)
+	for query, count := range map[string]int{"": 3, "?default=false": 3, "?default=true": 2} {
+		w := get(h, "/api/v1/bom"+query, "Bearer valid")
+		var result envelope[mrp.BOM]
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Count != count || len(result.Data) != count {
+			t.Fatalf("%s: %d %s", query, w.Code, w.Body)
+		}
+		for _, row := range result.Data {
+			if query == "?default=true" && !row.IsDefault {
+				t.Fatalf("unexpected recipe %d", row.RecipeID)
+			}
+		}
+	}
+	for _, value := range []string{"invalid", "", "true&default=false"} {
+		w := get(h, "/api/v1/bom?default="+value, "Bearer valid")
+		if w.Code != 400 || w.Body.String() != `{"error":"invalid_parameter"}` {
+			t.Fatalf("%s: %d %s", value, w.Code, w.Body)
+		}
 	}
 }
 

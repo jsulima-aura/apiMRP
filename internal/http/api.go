@@ -15,6 +15,8 @@ import (
 type Repository interface {
 	BOM(context.Context) ([]mrp.BOM, error)
 	ProductionOrders(context.Context) ([]mrp.ProductionOrder, error)
+	ProductionOrderStatuses(context.Context) ([]mrp.ProductionOrderStatus, error)
+	Suppliers(context.Context) ([]mrp.Supplier, error)
 	Stock(context.Context) ([]mrp.Stock, error)
 	Items(context.Context) ([]mrp.Item, error)
 	Lots(context.Context) ([]mrp.Lot, error)
@@ -23,8 +25,10 @@ type Repository interface {
 
 func New(repo Repository, token string, timeout time.Duration) http.Handler {
 	api := http.NewServeMux()
-	api.HandleFunc("GET /api/v1/bom", fetch("wms", timeout, repo.BOM))
+	api.HandleFunc("GET /api/v1/bom", bomHandler(repo, timeout))
 	api.HandleFunc("GET /api/v1/production-orders", fetch("wms", timeout, repo.ProductionOrders))
+	api.HandleFunc("GET /api/v1/production-orders/statuses", fetch("wms", timeout, repo.ProductionOrderStatuses))
+	api.HandleFunc("GET /api/v1/nexo/suppliers", fetch("nexo", timeout, repo.Suppliers))
 	api.HandleFunc("GET /api/v1/wms/stock", fetch("wms", timeout, repo.Stock))
 	api.HandleFunc("GET /api/v1/nexo/items", fetch("nexo", timeout, repo.Items))
 	api.HandleFunc("GET /api/v1/nexo/lots", fetch("nexo", timeout, repo.Lots))
@@ -43,6 +47,34 @@ func New(repo Repository, token string, timeout time.Duration) http.Handler {
 		writeJSON(w, 200, map[string]string{"status": "ok"})
 	})
 	return logging(mux)
+}
+
+func bomHandler(repo Repository, timeout time.Duration) http.HandlerFunc {
+	all := fetch("wms", timeout, repo.BOM)
+	defaults := fetch("wms", timeout, func(ctx context.Context) ([]mrp.BOM, error) {
+		rows, err := repo.BOM(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var filtered []mrp.BOM
+		for _, row := range rows {
+			if row.IsDefault {
+				filtered = append(filtered, row)
+			}
+		}
+		return filtered, nil
+	})
+	return func(w http.ResponseWriter, r *http.Request) {
+		values, present := r.URL.Query()["default"]
+		switch {
+		case !present || len(values) == 1 && values[0] == "false":
+			all(w, r)
+		case len(values) == 1 && values[0] == "true":
+			defaults(w, r)
+		default:
+			writeError(w, http.StatusBadRequest, "invalid_parameter")
+		}
+	}
 }
 
 type envelope[T any] struct {

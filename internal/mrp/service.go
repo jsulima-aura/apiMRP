@@ -12,6 +12,12 @@ var bomSQL string
 //go:embed sql/production_orders.sql
 var productionSQL string
 
+//go:embed sql/production_order_statuses.sql
+var productionStatusesSQL string
+
+//go:embed sql/suppliers.sql
+var suppliersSQL string
+
 //go:embed sql/stock.sql
 var stockSQL string
 
@@ -31,7 +37,7 @@ type Service struct {
 func (s Service) BOM(ctx context.Context) ([]BOM, error) {
 	return query(ctx, s.WMS, bomSQL, func(r *sql.Rows, b *BOM) error {
 		return r.Scan(
-			&b.RecipeID, &b.RecipeName, &b.Revision, &b.IsLastRevision, &b.Approved,
+			&b.RecipeID, &b.RecipeName, &b.Revision, &b.IsLastRevision, &b.IsDefault, &b.Status, &b.Approved,
 			&b.Archived, &b.DeletedAtUTC, &b.ItemCode, &b.ItemName, &b.BaseQty, &b.BaseUnit,
 			&b.BOMLineID, &b.OperationID, &b.OutputBOMLineID, &b.ComponentType,
 			&b.ComponentCode, &b.ComponentName, &b.Qty, &b.Unit, &b.QtyType,
@@ -42,11 +48,32 @@ func (s Service) BOM(ctx context.Context) ([]BOM, error) {
 func (s Service) ProductionOrders(ctx context.Context) ([]ProductionOrder, error) {
 	return query(ctx, s.WMS, productionSQL, func(r *sql.Rows, o *ProductionOrder) error {
 		return r.Scan(
-			&o.SourceType, &o.OrderNo, &o.PlanPublicID, &o.PositionID, &o.Status,
+			&o.SourceType, &o.OrderNo, &o.OrderPublicID, &o.PlanNo, &o.OrderType, &o.PlanPublicID, &o.PositionID, &o.Status,
 			&o.PlannedStartDate, &o.PlannedEndDate, &o.DeadlineDate,
 			&o.ProductCode, &o.ProductName, &o.ProductQty, &o.ProductUnit, &o.BatchNo,
 			&o.ItemCode, &o.ItemName, &o.Unit, &o.BOMType,
 			&o.Qty, &o.IssuedQty, &o.RemainingQty,
+		)
+	})
+}
+
+func (s Service) ProductionOrderStatuses(ctx context.Context) ([]ProductionOrderStatus, error) {
+	return query(ctx, s.WMS, productionStatusesSQL, func(r *sql.Rows, o *ProductionOrderStatus) error {
+		return r.Scan(
+			&o.OrderID, &o.OrderPublicID, &o.OrderNo, &o.PlanNo, &o.PlanPublicID, &o.OrderType, &o.Status,
+			&o.PlannedStartDate, &o.PlannedEndDate, &o.DeadlineDate, &o.ActualStartDate, &o.ActualEndDate,
+			&o.ProductCode, &o.ProductName, &o.ProductQty, &o.ProductUnit, &o.BatchNo, &o.UpdatedAtUTC,
+		)
+	})
+}
+
+func (s Service) Suppliers(ctx context.Context) ([]Supplier, error) {
+	return query(ctx, s.Nexo, suppliersSQL, func(r *sql.Rows, p *Supplier) error {
+		return r.Scan(
+			&p.SupplierID, &p.ShortName, &p.Name, &p.NIP, &p.NIPEU, &p.EUTaxpayer, &p.REGON, &p.KRS, &p.Active, &p.Notes,
+			&p.Email, &p.Emails, &p.Phone, &p.Phones, &p.Website,
+			&p.Street, &p.PostalCode, &p.City, &p.Country, &p.CountryCode, &p.AddressFull,
+			&p.Groups, &p.Tags, &p.Flag, &p.DeliveryQuality, &p.AvgLeadTimeDays, &p.SuppliedItemsCount, &p.PaymentTermsDays,
 		)
 	})
 }
@@ -71,7 +98,7 @@ func (s Service) Items(ctx context.Context) ([]Item, error) {
 func (s Service) Lots(ctx context.Context) ([]Lot, error) {
 	return query(ctx, s.Nexo, lotsSQL, func(r *sql.Rows, l *Lot) error {
 		return r.Scan(
-			&l.LotID, &l.ItemCode, &l.ItemName, &l.Unit,
+			&l.LotID, &l.ItemCode, &l.ItemName, &l.MaterialGroup, &l.ItemType, &l.Unit,
 			&l.WarehouseCode, &l.WarehouseName, &l.LotNumber,
 			&l.ExpiryDate, &l.ReceiptDate, &l.QCStatus,
 			&l.Qty, &l.ReservedQty, &l.AvailableQty,
