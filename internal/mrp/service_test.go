@@ -41,9 +41,22 @@ func TestProductionOrderDemand(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer wms.Close()
-	rows := sqlmock.NewRows([]string{
-		"order_no", "plan_public_id", "item_code", "item_name", "unit", "bom_type", "qty",
-	}).AddRow("P1", "001", "M1", "Blacha", "kg", "Material", []byte("123.456789"))
+	start := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
+	columns := []string{
+		"source_type", "order_no", "plan_public_id", "position_id", "status",
+		"planned_start_date", "planned_end_date", "deadline_date",
+		"product_code", "product_name", "product_qty", "product_unit", "batch_no",
+		"item_code", "item_name", "unit", "bom_type",
+		"qty", "issued_qty", "remaining_qty",
+	}
+	rows := sqlmock.NewRows(columns).
+		AddRow("plan", "P1", "001", 10, "new", start, end, end,
+			"FG1", "Produkt 1", "500", "szt", nil,
+			"M1", "Blacha", "kg", "Material", []byte("123.456789"), "0", []byte("123.456789")).
+		AddRow("order", "230/26/ZP", nil, 230, "inproduction", start, end, end,
+			"FG2", "Produkt 2", "100", "szt", "/28112026331",
+			"M2", "Butelka", "szt", "Material", "100", "98", "2")
 	mock.ExpectQuery(`FROM production_plans`).WillReturnRows(rows)
 	orders, err := (Service{WMS: wms}).ProductionOrders(context.Background())
 	if err != nil {
@@ -53,8 +66,82 @@ func TestProductionOrderDemand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(payload) != `[{"order_no":"P1","plan_public_id":"001","item_code":"M1","item_name":"Blacha","unit":"kg","bom_type":"Material","qty":"123.456789"}]` {
+	var got []map[string]any
+	if err := json.Unmarshal(payload, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{
+		{
+			"source_type": "plan", "order_no": "P1", "plan_public_id": "001",
+			"position_id": float64(10), "status": "new",
+			"planned_start_date": "2026-12-21T00:00:00Z", "planned_end_date": "2026-12-23T00:00:00Z",
+			"deadline_date": "2026-12-23T00:00:00Z",
+			"product_code": "FG1", "product_name": "Produkt 1", "product_qty": "500", "product_unit": "szt", "batch_no": nil,
+			"item_code": "M1", "item_name": "Blacha", "unit": "kg", "bom_type": "Material",
+			"qty": "123.456789", "issued_qty": "0", "remaining_qty": "123.456789",
+		},
+		{
+			"source_type": "order", "order_no": "230/26/ZP", "plan_public_id": nil,
+			"position_id": float64(230), "status": "inproduction",
+			"planned_start_date": "2026-12-21T00:00:00Z", "planned_end_date": "2026-12-23T00:00:00Z",
+			"deadline_date": "2026-12-23T00:00:00Z",
+			"product_code": "FG2", "product_name": "Produkt 2", "product_qty": "100", "product_unit": "szt", "batch_no": "/28112026331",
+			"item_code": "M2", "item_name": "Butelka", "unit": "szt", "bom_type": "Material",
+			"qty": "100", "issued_qty": "98", "remaining_qty": "2",
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("unexpected demand: %s", payload)
+	}
+}
+
+func TestLots(t *testing.T) {
+	nexo, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nexo.Close()
+	expiry := time.Date(2028, 9, 21, 0, 0, 0, 0, time.UTC)
+	receipt := time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)
+	columns := []string{
+		"lot_id", "item_code", "item_name", "unit", "warehouse_code", "warehouse_name",
+		"lot_number", "expiry_date", "receipt_date", "qc_status",
+		"qty", "reserved_qty", "available_qty",
+	}
+	rows := sqlmock.NewRows(columns).
+		AddRow(116766, "A", "Surowiec A", "kg", "MGS", "Magazyn Surowców",
+			"LOT-01", expiry, receipt, "released", []byte("510.5"), "15", []byte("495.5")).
+		AddRow(116767, "B", "Surowiec B", nil, "MKJ", "Magazyn Kontroli Jakości",
+			nil, nil, receipt, "pending_qc", "10", "0", "10")
+	mock.ExpectQuery(`FROM ModelDanychContainer\.Przychody`).WillReturnRows(rows)
+	lots, err := (Service{Nexo: nexo}).Lots(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(lots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []map[string]any
+	if err := json.Unmarshal(payload, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{
+		{
+			"lot_id": float64(116766), "item_code": "A", "item_name": "Surowiec A", "unit": "kg",
+			"warehouse_code": "MGS", "warehouse_name": "Magazyn Surowców",
+			"lot_number": "LOT-01", "expiry_date": "2028-09-21T00:00:00Z", "receipt_date": "2026-11-29T00:00:00Z",
+			"qc_status": "released", "qty": "510.5", "reserved_qty": "15", "available_qty": "495.5",
+		},
+		{
+			"lot_id": float64(116767), "item_code": "B", "item_name": "Surowiec B", "unit": nil,
+			"warehouse_code": "MKJ", "warehouse_name": "Magazyn Kontroli Jakości",
+			"lot_number": nil, "expiry_date": nil, "receipt_date": "2026-11-29T00:00:00Z",
+			"qc_status": "pending_qc", "qty": "10", "reserved_qty": "0", "available_qty": "10",
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unexpected lot mapping: %s", payload)
 	}
 }
 

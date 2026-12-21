@@ -1,9 +1,10 @@
 # Mostek MRP — InsERT nexo i WMS/MES
 
 Bezstanowe API tylko do odczytu (Go 1.23+). Import ręczny i harmonogram obsługuje MRP.
-Nexo korzysta z docelowych zapytań dla [kartotek](./internal/mrp/sql/items.sql)
+Nexo korzysta z docelowych zapytań dla [kartotek](./internal/mrp/sql/items.sql),
+[partii magazynowych](./internal/mrp/sql/lots.sql)
 i [zamówień do dostawców](./internal/mrp/sql/purchase_orders.sql).
-Asiston udostępnia [BOM](./internal/mrp/sql/bom.sql) i [zapotrzebowanie planów](./internal/mrp/sql/production_orders.sql).
+Asiston udostępnia [BOM](./internal/mrp/sql/bom.sql) i [otwarte zapotrzebowanie produkcyjne](./internal/mrp/sql/production_orders.sql).
 Tylko `/api/v1/wms/stock` nadal zwraca zero wierszy po udanym połączeniu z MSSQL.
 Nie uruchamiaj importu stanów WMS przed podmianą tego zapytania.
 
@@ -62,34 +63,47 @@ Mapowanie portu hosta publikuje API na wszystkich interfejsach; ogranicz dostęp
 
 ## Wywołania
 
+[Kontrakt API dla aplikacji MRP](./API-MRP.md) opisuje pola JSON, jednostki,
+obsługę błędów i zasady importu ręcznego oraz cyklicznego.
+
 Wszystkie trasy używają GET. Tylko `/health` nie wymaga nagłówka
 `Authorization: Bearer <API_TOKEN>` i zwraca `{"status":"ok"}`.
 
 | Trasa | Źródło | Docelowe dane |
 | --- | --- | --- |
 | `/api/v1/bom` | wms | Najnowsze BOM, także niezatwierdzone |
-| `/api/v1/production-orders` | wms | Zapotrzebowanie materiałowe planów bez anulowanych pozycji |
-| `/api/v1/wms/stock` | wms | Indeksy, stany, minima i maksima |
+| `/api/v1/production-orders` | wms | Otwarte zapotrzebowanie materiałowe planów i zleceń z datami, statusem, wyrobem gotowym i saldem `remaining_qty` |
+| `/api/v1/wms/stock` | wms | Indeksy, stany, minima i maksima (niegotowe — użyj `/api/v1/nexo/items` i `/api/v1/nexo/lots`) |
 | `/api/v1/nexo/items` | nexo | Kartoteki towarowe, domyślni dostawcy, ceny i stany według magazynu |
+| `/api/v1/nexo/lots` | nexo | Otwarte partie magazynowe z numerem partii, terminem ważności, saldami i `qc_status` |
 | `/api/v1/nexo/purchase-orders` | nexo | Pozycje wszystkich ZD, dostawcy, ilości i daty |
 
 BOM: każdy wiersz to materiał lub półprodukt ostatniej wersji receptury.
 Zapytanie nie odrzuca receptur niezatwierdzonych, archiwalnych ani oznaczonych jako usunięte.
 `base_qty` i `base_unit` dotyczą receptury, `qty` i `unit` dotyczą składnika.
 
-Zlecenia: `order_no` to numer planu, `plan_public_id` to jego publiczny identyfikator.
-`qty` sumuje zapotrzebowanie według planu, symbolu i nazwy surowca, jednostki i typu BOM.
-`count` liczy grupy, nie plany. Asiston oznacza anulowanie statusem `cancelled` na pozycji.
-Zapytanie pomija takie pozycje przed sumowaniem, a także usunięte plany i pozycje,
-produkty wyjściowe oraz półprodukty. Uwzględnia zakończone pozycje.
+Zlecenia i plany: trasa `/api/v1/production-orders` łączy otwarte pozycje planów
+(`source_type: "plan"`, bez anulowanych, zakończonych i przekazanych już do zlecenia)
+oraz otwarte zlecenia produkcyjne (`source_type: "order"`, bez `finished`, `cancelled`
+i `finished_incompatible`). Zwraca status, daty (`planned_start_date`, `planned_end_date`,
+`deadline_date`), nagłówek wyrobu gotowego (`product_code`, `product_name`, `product_qty`,
+`product_unit`, `batch_no`) oraz ilości materiału: `qty`, `issued_qty` (wydane/zużyte)
+i `remaining_qty` (`max(0, qty - issued_qty)`).
 
 Kartoteki: jeden wiersz na parę `item_code` i `warehouse_code`. Towar bez stanów
 i limitów ma `warehouse_code: null`. Brak wartości pozostaje `null`, a zero to `"0"`
 dla cen i ilości. `min_qty` i `max_qty` to stan minimalny i optymalny nexo,
-`qty` to stan aktualny, `reserved_qty` to rezerwacja, `available_qty` to ilość dostępna.
+`qty` to stan fizyczny z `StanyMagazynowe`, `reserved_qty` to suma rezerwacji
+ilościowych i dostawowych, a `available_qty` to ilość dostępna po rezerwacjach.
 `lead_time_days` pochodzi z kartoteki, a `supplier_avg_lead_time_days` od domyślnego
 dostawcy (`default_supplier`). `supplier_price` to cena deklarowana przez dostawcę,
 a `net_price` i `gross_price` pochodzą z cennika bazowego z preferencją jednostki podstawowej.
+
+Partie: `/api/v1/nexo/lots` zwraca otwarte partie (`qty > 0`) z `Partie` + `Przychody` − `Rozchody`
+dla pary `(lot_id, warehouse_code)`, wraz z numerem partii (`lot_number`), terminem ważności
+(`expiry_date`), datą przyjęcia (`receipt_date`), saldami (`qty`, `reserved_qty`, `available_qty`)
+oraz `qc_status` mapowanym z kodu magazynu (`MKJ` -> `pending_qc`, `KWR` -> `quarantine`,
+`MGO` -> `rejected`, `MP` -> `receiving`, `MLB` -> `lab`, `MPRZ` -> `retention`, pozostałe -> `released`).
 
 ZD: `count` liczy pozycje, nie dokumenty. Zapytanie pomija usunięte ZD, bez filtrowania
 po statusie. `supplier` pochodzi z dokumentu (nazwa firmy, a przy jej braku nazwa
@@ -110,6 +124,7 @@ Invoke-RestMethod "$base/api/v1/bom" -Headers $headers
 Invoke-RestMethod "$base/api/v1/production-orders" -Headers $headers
 Invoke-RestMethod "$base/api/v1/wms/stock" -Headers $headers
 Invoke-RestMethod "$base/api/v1/nexo/items" -Headers $headers
+Invoke-RestMethod "$base/api/v1/nexo/lots" -Headers $headers
 Invoke-RestMethod "$base/api/v1/nexo/purchase-orders" -Headers $headers
 ```
 

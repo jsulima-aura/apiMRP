@@ -18,6 +18,9 @@ var stockSQL string
 //go:embed sql/items.sql
 var itemsSQL string
 
+//go:embed sql/lots.sql
+var lotsSQL string
+
 //go:embed sql/purchase_orders.sql
 var purchaseSQL string
 
@@ -38,7 +41,13 @@ func (s Service) BOM(ctx context.Context) ([]BOM, error) {
 
 func (s Service) ProductionOrders(ctx context.Context) ([]ProductionOrder, error) {
 	return query(ctx, s.WMS, productionSQL, func(r *sql.Rows, o *ProductionOrder) error {
-		return r.Scan(&o.OrderNo, &o.PlanPublicID, &o.ItemCode, &o.ItemName, &o.Unit, &o.BOMType, &o.Qty)
+		return r.Scan(
+			&o.SourceType, &o.OrderNo, &o.PlanPublicID, &o.PositionID, &o.Status,
+			&o.PlannedStartDate, &o.PlannedEndDate, &o.DeadlineDate,
+			&o.ProductCode, &o.ProductName, &o.ProductQty, &o.ProductUnit, &o.BatchNo,
+			&o.ItemCode, &o.ItemName, &o.Unit, &o.BOMType,
+			&o.Qty, &o.IssuedQty, &o.RemainingQty,
+		)
 	})
 }
 
@@ -55,6 +64,17 @@ func (s Service) Items(ctx context.Context) ([]Item, error) {
 			&i.DefaultSupplier, &i.LeadTimeDays, &i.SupplierAvgLeadTimeDays,
 			&i.SupplierPrice, &i.NetPrice, &i.GrossPrice, &i.WarehouseCode,
 			&i.MinQty, &i.MaxQty, &i.Qty, &i.ReservedQty, &i.AvailableQty,
+		)
+	})
+}
+
+func (s Service) Lots(ctx context.Context) ([]Lot, error) {
+	return query(ctx, s.Nexo, lotsSQL, func(r *sql.Rows, l *Lot) error {
+		return r.Scan(
+			&l.LotID, &l.ItemCode, &l.ItemName, &l.Unit,
+			&l.WarehouseCode, &l.WarehouseName, &l.LotNumber,
+			&l.ExpiryDate, &l.ReceiptDate, &l.QCStatus,
+			&l.Qty, &l.ReservedQty, &l.AvailableQty,
 		)
 	})
 }

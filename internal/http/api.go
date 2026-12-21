@@ -17,6 +17,7 @@ type Repository interface {
 	ProductionOrders(context.Context) ([]mrp.ProductionOrder, error)
 	Stock(context.Context) ([]mrp.Stock, error)
 	Items(context.Context) ([]mrp.Item, error)
+	Lots(context.Context) ([]mrp.Lot, error)
 	PurchaseOrders(context.Context) ([]mrp.PurchaseOrder, error)
 }
 
@@ -26,6 +27,7 @@ func New(repo Repository, token string, timeout time.Duration) http.Handler {
 	api.HandleFunc("GET /api/v1/production-orders", fetch("wms", timeout, repo.ProductionOrders))
 	api.HandleFunc("GET /api/v1/wms/stock", fetch("wms", timeout, repo.Stock))
 	api.HandleFunc("GET /api/v1/nexo/items", fetch("nexo", timeout, repo.Items))
+	api.HandleFunc("GET /api/v1/nexo/lots", fetch("nexo", timeout, repo.Lots))
 	api.HandleFunc("GET /api/v1/nexo/purchase-orders", fetch("nexo", timeout, repo.PurchaseOrders))
 	api.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {

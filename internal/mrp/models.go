@@ -30,13 +30,42 @@ type BOM struct {
 }
 
 type ProductionOrder struct {
-	OrderNo      string          `json:"order_no"`
-	PlanPublicID string          `json:"plan_public_id"`
-	ItemCode     string          `json:"item_code"`
-	ItemName     string          `json:"item_name"`
-	Unit         string          `json:"unit"`
-	BOMType      string          `json:"bom_type"`
-	Qty          decimal.Decimal `json:"qty"`
+	SourceType       string              `json:"source_type"`
+	OrderNo          string              `json:"order_no"`
+	PlanPublicID     *string             `json:"plan_public_id"`
+	PositionID       int64               `json:"position_id"`
+	Status           string              `json:"status"`
+	PlannedStartDate *time.Time          `json:"planned_start_date"`
+	PlannedEndDate   *time.Time          `json:"planned_end_date"`
+	DeadlineDate     *time.Time          `json:"deadline_date"`
+	ProductCode      *string             `json:"product_code"`
+	ProductName      *string             `json:"product_name"`
+	ProductQty       decimal.NullDecimal `json:"product_qty"`
+	ProductUnit      *string             `json:"product_unit"`
+	BatchNo          *string             `json:"batch_no"`
+	ItemCode         string              `json:"item_code"`
+	ItemName         string              `json:"item_name"`
+	Unit             string              `json:"unit"`
+	BOMType          string              `json:"bom_type"`
+	Qty              decimal.Decimal     `json:"qty"`
+	IssuedQty        decimal.Decimal     `json:"issued_qty"`
+	RemainingQty     decimal.Decimal     `json:"remaining_qty"`
+}
+
+type Lot struct {
+	LotID         int64           `json:"lot_id"`
+	ItemCode      string          `json:"item_code"`
+	ItemName      string          `json:"item_name"`
+	Unit          *string         `json:"unit"`
+	WarehouseCode string          `json:"warehouse_code"`
+	WarehouseName string          `json:"warehouse_name"`
+	LotNumber     *string         `json:"lot_number"`
+	ExpiryDate    *time.Time      `json:"expiry_date"`
+	ReceiptDate   *time.Time      `json:"receipt_date"`
+	QCStatus      string          `json:"qc_status"`
+	Qty           decimal.Decimal `json:"qty"`
+	ReservedQty   decimal.Decimal `json:"reserved_qty"`
+	AvailableQty  decimal.Decimal `json:"available_qty"`
 }
 
 type Stock struct {
