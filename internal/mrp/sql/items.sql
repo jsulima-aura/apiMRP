@@ -9,6 +9,7 @@ SELECT
     g.Nazwa AS material_group,
     ra.Nazwa AS item_type,
     jm.Symbol AS unit,
+    NULLIF(LTRIM(RTRIM(kupiec.Wartosc)), N'') AS buyer,
     dost.Dostawca AS default_supplier,
     a.LiczbaDniDoRealizacjiDostawcy AS lead_time_days,
     dost.SredniCzasDostawy AS supplier_avg_lead_time_days,
@@ -29,6 +30,8 @@ SELECT
 FROM ModelDanychContainer.Asortymenty a
 JOIN ModelDanychContainer.RodzajeAsortymentu ra ON ra.Id = a.Rodzaj_Id
 LEFT JOIN ModelDanychContainer.GrupyAsortymentu g ON g.Id = a.Grupa_Id
+LEFT JOIN ModelDanychContainer.Asortymenty_PolaWlasneAsortyment_Adv2 adv ON adv.Id = a.Id
+LEFT JOIN ModelDanychContainer.PozycjeSlownikowWlasnych kupiec ON kupiec.Id = adv.I6 AND kupiec.SlownikWlasnyId = 100033
 LEFT JOIN ModelDanychContainer.JednostkiMiarAsortymentow jma ON jma.AsortymentPodstawowej_Id = a.Id
 LEFT JOIN ModelDanychContainer.JednostkiMiar jm ON jm.Id = jma.JednostkaMiary_Id
 LEFT JOIN Klucze k ON k.AsortymentId = a.Id

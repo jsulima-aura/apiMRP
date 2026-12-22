@@ -140,6 +140,7 @@ type Item struct {
 	MaterialGroup           *string             `json:"material_group"`
 	ItemType                string              `json:"item_type"`
 	Unit                    *string             `json:"unit"`
+	Buyer                   *string             `json:"buyer"`
 	DefaultSupplier         *string             `json:"default_supplier"`
 	LeadTimeDays            *int64              `json:"lead_time_days"`
 	SupplierAvgLeadTimeDays decimal.NullDecimal `json:"supplier_avg_lead_time_days"`
@@ -157,6 +158,8 @@ type Item struct {
 type PurchaseOrder struct {
 	OrderNo              string              `json:"order_no"`
 	Status               *string             `json:"status"`
+	Flag                 *string             `json:"flag"`
+	DeliveryStatus       string              `json:"delivery_status"`
 	Supplier             *string             `json:"supplier"`
 	SupplierNIP          *string             `json:"supplier_nip"`
 	OrderDate            *time.Time          `json:"order_date"`
@@ -166,10 +169,66 @@ type PurchaseOrder struct {
 	LineNo               int64               `json:"line_no"`
 	ItemCode             string              `json:"item_code"`
 	ItemName             string              `json:"item_name"`
+	Unit                 *string             `json:"unit"`
 	Qty                  decimal.Decimal     `json:"qty"`
 	BaseQty              decimal.NullDecimal `json:"base_qty"`
 	ReceivedQty          decimal.Decimal     `json:"received_qty"`
 	RemainingQty         decimal.Decimal     `json:"remaining_qty"`
 	NetPrice             decimal.NullDecimal `json:"net_price"`
+	NetAmount            decimal.NullDecimal `json:"net_amount"`
+	GrossAmount          decimal.NullDecimal `json:"gross_amount"`
+	Currency             *string             `json:"currency"`
 	Notes                *string             `json:"notes"`
+	PZQty                decimal.Decimal     `json:"pz_qty"`
+	PZCount              int64               `json:"pz_count"`
+	PZNumbers            *string             `json:"pz_numbers"`
+	LastReceiptDate      *time.Time          `json:"last_receipt_date"`
+	InvoicedQty          decimal.Decimal     `json:"invoiced_qty"`
+	InvoicedNetAmount    decimal.NullDecimal `json:"invoiced_net_amount"`
+	InvoicedGrossAmount  decimal.NullDecimal `json:"invoiced_gross_amount"`
+	InvoicedCurrency     *string             `json:"invoiced_currency"`
+	InvoicedNetAmountPLN decimal.NullDecimal `json:"invoiced_net_amount_pln"`
+	InvoicedGrossAmtPLN  decimal.NullDecimal `json:"invoiced_gross_amount_pln"`
+	FZCount              int64               `json:"fz_count"`
+	FZNumbers            *string             `json:"fz_numbers"`
+	FZExternalNumbers    *string             `json:"fz_external_numbers"`
+}
+
+type PurchaseOrderRealization struct {
+	OrderNo          string              `json:"order_no"`
+	OrderStatus      *string             `json:"order_status"`
+	OrderFlag        *string             `json:"order_flag"`
+	OrderDate        *time.Time          `json:"order_date"`
+	Supplier         *string             `json:"supplier"`
+	SupplierNIP      *string             `json:"supplier_nip"`
+	OrderLineNo      int64               `json:"order_line_no"`
+	ItemCode         string              `json:"item_code"`
+	ItemName         string              `json:"item_name"`
+	Unit             *string             `json:"unit"`
+	OrderQty         decimal.Decimal     `json:"order_qty"`
+	OrderNetPrice    decimal.NullDecimal `json:"order_net_price"`
+	OrderNetAmount   decimal.NullDecimal `json:"order_net_amount"`
+	OrderCurrency    *string             `json:"order_currency"`
+	PZNo             string              `json:"pz_no"`
+	PZStatus         *string             `json:"pz_status"`
+	PZDate           *time.Time          `json:"pz_date"`
+	PZWarehouseCode  *string             `json:"pz_warehouse_code"`
+	PZLineNo         int64               `json:"pz_line_no"`
+	RealizedQty      decimal.Decimal     `json:"realized_qty"`
+	PZQty            decimal.Decimal     `json:"pz_qty"`
+	PZBaseQty        decimal.NullDecimal `json:"pz_base_qty"`
+	FZNo             *string             `json:"fz_no"`
+	FZExternalNo     *string             `json:"fz_external_no"`
+	FZStatus         *string             `json:"fz_status"`
+	FZDate           *time.Time          `json:"fz_date"`
+	FZLineNo         *int64              `json:"fz_line_no"`
+	FZQty            decimal.NullDecimal `json:"fz_qty"`
+	FZBaseQty        decimal.NullDecimal `json:"fz_base_qty"`
+	FZNetPrice       decimal.NullDecimal `json:"fz_net_price"`
+	FZNetAmount      decimal.NullDecimal `json:"fz_net_amount"`
+	FZGrossAmount    decimal.NullDecimal `json:"fz_gross_amount"`
+	FZCurrency       *string             `json:"fz_currency"`
+	FZFXRate         decimal.NullDecimal `json:"fz_fx_rate"`
+	FZNetAmountPLN   decimal.NullDecimal `json:"fz_net_amount_pln"`
+	FZGrossAmountPLN decimal.NullDecimal `json:"fz_gross_amount_pln"`
 }

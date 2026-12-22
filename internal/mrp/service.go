@@ -30,6 +30,9 @@ var lotsSQL string
 //go:embed sql/purchase_orders.sql
 var purchaseSQL string
 
+//go:embed sql/purchase_order_realizations.sql
+var purchaseRealizationsSQL string
+
 type Service struct {
 	WMS, Nexo *sql.DB
 }
@@ -87,7 +90,7 @@ func (s Service) Stock(ctx context.Context) ([]Stock, error) {
 func (s Service) Items(ctx context.Context) ([]Item, error) {
 	return query(ctx, s.Nexo, itemsSQL, func(r *sql.Rows, i *Item) error {
 		return r.Scan(
-			&i.ItemCode, &i.ItemName, &i.MaterialGroup, &i.ItemType, &i.Unit,
+			&i.ItemCode, &i.ItemName, &i.MaterialGroup, &i.ItemType, &i.Unit, &i.Buyer,
 			&i.DefaultSupplier, &i.LeadTimeDays, &i.SupplierAvgLeadTimeDays,
 			&i.SupplierPrice, &i.NetPrice, &i.GrossPrice, &i.WarehouseCode,
 			&i.MinQty, &i.MaxQty, &i.Qty, &i.ReservedQty, &i.AvailableQty,
@@ -109,10 +112,27 @@ func (s Service) Lots(ctx context.Context) ([]Lot, error) {
 func (s Service) PurchaseOrders(ctx context.Context) ([]PurchaseOrder, error) {
 	return query(ctx, s.Nexo, purchaseSQL, func(r *sql.Rows, o *PurchaseOrder) error {
 		return r.Scan(
-			&o.OrderNo, &o.Status, &o.Supplier, &o.SupplierNIP,
+			&o.OrderNo, &o.Status, &o.Flag, &o.DeliveryStatus, &o.Supplier, &o.SupplierNIP,
 			&o.OrderDate, &o.OrderDueDate, &o.ExpectedDeliveryDate, &o.WarehouseCode,
-			&o.LineNo, &o.ItemCode, &o.ItemName, &o.Qty, &o.BaseQty,
-			&o.ReceivedQty, &o.RemainingQty, &o.NetPrice, &o.Notes,
+			&o.LineNo, &o.ItemCode, &o.ItemName, &o.Unit, &o.Qty, &o.BaseQty,
+			&o.ReceivedQty, &o.RemainingQty, &o.NetPrice, &o.NetAmount, &o.GrossAmount, &o.Currency, &o.Notes,
+			&o.PZQty, &o.PZCount, &o.PZNumbers, &o.LastReceiptDate,
+			&o.InvoicedQty, &o.InvoicedNetAmount, &o.InvoicedGrossAmount, &o.InvoicedCurrency,
+			&o.InvoicedNetAmountPLN, &o.InvoicedGrossAmtPLN,
+			&o.FZCount, &o.FZNumbers, &o.FZExternalNumbers,
+		)
+	})
+}
+
+func (s Service) PurchaseOrderRealizations(ctx context.Context) ([]PurchaseOrderRealization, error) {
+	return query(ctx, s.Nexo, purchaseRealizationsSQL, func(r *sql.Rows, o *PurchaseOrderRealization) error {
+		return r.Scan(
+			&o.OrderNo, &o.OrderStatus, &o.OrderFlag, &o.OrderDate, &o.Supplier, &o.SupplierNIP,
+			&o.OrderLineNo, &o.ItemCode, &o.ItemName, &o.Unit, &o.OrderQty, &o.OrderNetPrice, &o.OrderNetAmount, &o.OrderCurrency,
+			&o.PZNo, &o.PZStatus, &o.PZDate, &o.PZWarehouseCode, &o.PZLineNo, &o.RealizedQty, &o.PZQty, &o.PZBaseQty,
+			&o.FZNo, &o.FZExternalNo, &o.FZStatus, &o.FZDate, &o.FZLineNo,
+			&o.FZQty, &o.FZBaseQty, &o.FZNetPrice, &o.FZNetAmount, &o.FZGrossAmount, &o.FZCurrency,
+			&o.FZFXRate, &o.FZNetAmountPLN, &o.FZGrossAmountPLN,
 		)
 	})
 }

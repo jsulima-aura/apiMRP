@@ -52,6 +52,10 @@ func (mockRepo) PurchaseOrders(context.Context) ([]mrp.PurchaseOrder, error) {
 	return nil, nil
 }
 
+func (mockRepo) PurchaseOrderRealizations(context.Context) ([]mrp.PurchaseOrderRealization, error) {
+	return []mrp.PurchaseOrderRealization{{OrderNo: "ZD/1", PZNo: "PZ/1", OrderLineNo: 1, PZLineNo: 1, ItemCode: "A", OrderQty: decimal.New(10, 0), RealizedQty: decimal.New(10, 0), PZQty: decimal.New(10, 0)}}, nil
+}
+
 func get(h http.Handler, path, auth string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest("GET", path, nil)
 	if auth != "" {
@@ -73,9 +77,10 @@ func TestHealthAndAuth(t *testing.T) {
 		"/api/v1/production-orders/statuses": "wms",
 		"/api/v1/nexo/suppliers":             "nexo",
 		"/api/v1/wms/stock":                  "wms",
-		"/api/v1/nexo/items":                 "nexo",
-		"/api/v1/nexo/lots":                  "nexo",
-		"/api/v1/nexo/purchase-orders":       "nexo",
+		"/api/v1/nexo/items":                        "nexo",
+		"/api/v1/nexo/lots":                         "nexo",
+		"/api/v1/nexo/purchase-orders":              "nexo",
+		"/api/v1/nexo/purchase-orders/realizations": "nexo",
 	} {
 		t.Run(path, func(t *testing.T) {
 			for _, auth := range []string{"", "Bearer wrong", "Basic valid"} {
@@ -101,6 +106,9 @@ func TestHealthAndAuth(t *testing.T) {
 			}
 			if path == "/api/v1/nexo/lots" && (*result.Count != 1 || result.Data[0]["qc_status"] != "released") {
 				t.Fatalf("invalid lots: %s", w.Body)
+			}
+			if path == "/api/v1/nexo/purchase-orders/realizations" && (*result.Count != 1 || result.Data[0]["pz_no"] != "PZ/1") {
+				t.Fatalf("invalid purchase order realizations: %s", w.Body)
 			}
 			if path == "/api/v1/wms/stock" && (*result.Count != 1 || result.Data[0]["qty"] != "12.345") {
 				t.Fatalf("invalid stock: %s", w.Body)

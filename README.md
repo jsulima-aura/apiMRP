@@ -2,8 +2,9 @@
 
 Bezstanowe API tylko do odczytu (Go 1.23+). Import ręczny i harmonogram obsługuje MRP.
 Nexo korzysta z docelowych zapytań dla [kartotek](./internal/mrp/sql/items.sql),
-[partii magazynowych](./internal/mrp/sql/lots.sql), [dostawców](./internal/mrp/sql/suppliers.sql)
-i [zamówień do dostawców](./internal/mrp/sql/purchase_orders.sql).
+[partii magazynowych](./internal/mrp/sql/lots.sql), [dostawców](./internal/mrp/sql/suppliers.sql),
+[zamówień do dostawców](./internal/mrp/sql/purchase_orders.sql)
+i [realizacji ZD → PZ → FZ](./internal/mrp/sql/purchase_order_realizations.sql).
 Asiston udostępnia [BOM](./internal/mrp/sql/bom.sql), [statusy ZLP](./internal/mrp/sql/production_order_statuses.sql) i [otwarte zapotrzebowanie produkcyjne](./internal/mrp/sql/production_orders.sql).
 Tylko `/api/v1/wms/stock` nadal zwraca zero wierszy po udanym połączeniu z MSSQL.
 Nie uruchamiaj importu stanów WMS przed podmianą tego zapytania.
@@ -76,9 +77,10 @@ Wszystkie trasy używają GET. Tylko `/health` nie wymaga nagłówka
 | `/api/v1/nexo/suppliers` | nexo | Dostawcy z kontaktami, adresem, segmentacją i parametrami dostaw |
 | `/api/v1/production-orders` | wms | Otwarte zapotrzebowanie materiałowe planów i zleceń z datami, statusem, wyrobem gotowym i saldem `remaining_qty` |
 | `/api/v1/wms/stock` | wms | Indeksy, stany, minima i maksima (niegotowe — użyj `/api/v1/nexo/items` i `/api/v1/nexo/lots`) |
-| `/api/v1/nexo/items` | nexo | Kartoteki towarowe, domyślni dostawcy, ceny i stany według magazynu |
+| `/api/v1/nexo/items` | nexo | Kartoteki towarowe, zakupowiec, lead time, domyślni dostawcy, ceny i stany według magazynu |
 | `/api/v1/nexo/lots` | nexo | Otwarte partie magazynowe z numerem partii, terminem ważności, saldami i `qc_status` |
-| `/api/v1/nexo/purchase-orders` | nexo | Pozycje wszystkich ZD, dostawcy, ilości i daty |
+| `/api/v1/nexo/purchase-orders` | nexo | Pozycje wszystkich ZD, statusy dostaw, flagi WMS oraz podsumowanie powiązanych PZ i FZ |
+| `/api/v1/nexo/purchase-orders/realizations` | nexo | Granularne powiązania pozycji ZD → PZ → FZ (ilości, daty, ceny, kwoty, waluty, kursy) |
 
 BOM: każdy wiersz to materiał lub półprodukt nieusuniętej receptury.
 `status` określa `approved` i `archived`. `?default=true` wybiera `is_default: true`,
@@ -110,7 +112,8 @@ i limitów ma `warehouse_code: null`. Brak wartości pozostaje `null`, a zero to
 dla cen i ilości. `min_qty` i `max_qty` to stan minimalny i optymalny nexo,
 `qty` to stan fizyczny z `StanyMagazynowe`, `reserved_qty` to suma rezerwacji
 ilościowych i dostawowych, a `available_qty` to ilość dostępna po rezerwacjach.
-`lead_time_days` pochodzi z kartoteki, a `supplier_avg_lead_time_days` od domyślnego
+`lead_time_days` pochodzi z kartoteki, `buyer` z pola własnego `Kupiec` (słownik
+`Opiekun towaru`), a `supplier_avg_lead_time_days` od domyślnego
 dostawcy (`default_supplier`). `supplier_price` to cena deklarowana przez dostawcę,
 a `net_price` i `gross_price` pochodzą z cennika bazowego z preferencją jednostki podstawowej.
 
@@ -124,9 +127,20 @@ ZD: `count` liczy pozycje, nie dokumenty. Zapytanie pomija usunięte ZD, bez fil
 po statusie. `supplier` pochodzi z dokumentu (nazwa firmy, a przy jej braku nazwa
 skrócona podmiotu). `order_date` to data wystawienia lub `null`, jeśli jej brak. `expected_delivery_date` to
 termin pozycji, w razie jego braku termin ZD (`order_due_date`), a przy braku obu `null`.
+`status` pochodzi z nexo, `flag` to flaga własna (m.in. WMS), a `delivery_status` klasyfikuje
+pozycję jako `open`, `partial`, `received`, `closed` lub `cancelled`.
 `qty`, `received_qty` i `remaining_qty` oznaczają odpowiednio ilość zamówioną,
-przyjętą i pozostałą w jednostce pozycji. `base_qty` to ilość zamówiona w jednostce
-podstawowej, a `net_price` to cena netto po rabacie.
+przyjętą i pozostałą w jednostce pozycji (`unit`). `base_qty` to ilość zamówiona w jednostce
+podstawowej, a `net_price`, `net_amount`, `gross_amount` i `currency` opisują wartość pozycji ZD.
+Dodatkowo zwracane jest podsumowanie powiązanych PZ (`pz_qty`, `pz_count`, `pz_numbers`,
+`last_receipt_date`) oraz FZ (`invoiced_qty`, `invoiced_net_amount`, `invoiced_gross_amount`,
+`invoiced_currency`, `invoiced_net_amount_pln`, `invoiced_gross_amount_pln`, `fz_count`,
+`fz_numbers`, `fz_external_numbers`).
+
+Realizacje ZD → PZ → FZ: `/api/v1/nexo/purchase-orders/realizations` zwraca jeden wiersz
+na powiązanie pozycji ZD z pozycją PZ (i opcjonalnie pozycją FZ), wraz z dokładnymi
+ilościami (`realized_qty`, `pz_qty`, `fz_qty`), datami, cenami, kwotami netto/brutto,
+walutą, kursem oraz przeliczeniem kwot FZ na PLN.
 
 PowerShell (wprowadź ten sam token co w `.env`):
 
@@ -144,6 +158,7 @@ Invoke-RestMethod "$base/api/v1/wms/stock" -Headers $headers
 Invoke-RestMethod "$base/api/v1/nexo/items" -Headers $headers
 Invoke-RestMethod "$base/api/v1/nexo/lots" -Headers $headers
 Invoke-RestMethod "$base/api/v1/nexo/purchase-orders" -Headers $headers
+Invoke-RestMethod "$base/api/v1/nexo/purchase-orders/realizations" -Headers $headers
 ```
 
 curl (Bash, z ustawioną zmienną `API_TOKEN`):

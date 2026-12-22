@@ -210,15 +210,25 @@ func TestPurchaseOrders(t *testing.T) {
 	issued := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
 	due := issued.AddDate(0, 0, 5)
 	delivery := issued.AddDate(0, 0, 3)
-	rows := sqlmock.NewRows([]string{
-		"order_no", "status", "supplier", "supplier_nip", "order_date", "order_due_date",
-		"expected_delivery_date", "warehouse_code", "line_no", "item_code", "item_name",
-		"qty", "base_qty", "received_qty", "remaining_qty", "net_price", "notes",
-	}).
-		AddRow("ZD/1", "Otwarte", "Firma", "0123456789", issued, due, delivery, "M1",
-			2, "A", "Blacha", []byte("10.25"), "1025", "4", "6.25", "12.345678", "Pilne").
-		AddRow("ZD/2", nil, nil, nil, nil, nil, nil, nil,
-			1, "B", "Profil", "5", nil, "0", "5", nil, nil)
+	receipt := issued.AddDate(0, 0, 2)
+	columns := []string{
+		"order_no", "status", "flag", "delivery_status", "supplier", "supplier_nip", "order_date", "order_due_date",
+		"expected_delivery_date", "warehouse_code", "line_no", "item_code", "item_name", "unit",
+		"qty", "base_qty", "received_qty", "remaining_qty", "net_price", "net_amount", "gross_amount", "currency", "notes",
+		"pz_qty", "pz_count", "pz_numbers", "last_receipt_date",
+		"invoiced_qty", "invoiced_net_amount", "invoiced_gross_amount", "invoiced_currency",
+		"invoiced_net_amount_pln", "invoiced_gross_amount_pln",
+		"fz_count", "fz_numbers", "fz_external_numbers",
+	}
+	rows := sqlmock.NewRows(columns).
+		AddRow("ZD/1", "Do realizacji", "W trakcie przyjmowania (WMS)", "partial", "Firma", "0123456789", issued, due, delivery, "M1",
+			2, "A", "Blacha", "kg", []byte("10.25"), "1025", "4", "6.25", "12.345678", "126.54", "155.64", "PLN", "Pilne",
+			"4", 1, "PZ/1", receipt,
+			"4", "49.38", "60.74", "PLN", "49.38", "60.74", 1, "FZ/1", "FV/2026/1").
+		AddRow("ZD/2", nil, nil, "open", nil, nil, nil, nil, nil, nil,
+			1, "B", "Profil", nil, "5", nil, "0", "5", nil, nil, nil, nil, nil,
+			"0", 0, nil, nil,
+			"0", nil, nil, nil, nil, nil, 0, nil, nil)
 	mock.ExpectQuery(`FROM ModelDanychContainer\.Dokumenty`).WillReturnRows(rows)
 	orders, err := (Service{Nexo: nexo}).PurchaseOrders(context.Background())
 	if err != nil {
@@ -234,22 +244,84 @@ func TestPurchaseOrders(t *testing.T) {
 	}
 	want := []map[string]any{
 		{
-			"order_no": "ZD/1", "status": "Otwarte", "supplier": "Firma", "supplier_nip": "0123456789",
+			"order_no": "ZD/1", "status": "Do realizacji", "flag": "W trakcie przyjmowania (WMS)", "delivery_status": "partial",
+			"supplier": "Firma", "supplier_nip": "0123456789",
 			"order_date": "2026-12-19T00:00:00Z", "order_due_date": "2026-12-24T00:00:00Z",
 			"expected_delivery_date": "2026-12-22T00:00:00Z", "warehouse_code": "M1",
-			"line_no": float64(2), "item_code": "A", "item_name": "Blacha", "qty": "10.25",
-			"base_qty": "1025", "received_qty": "4", "remaining_qty": "6.25", "net_price": "12.345678", "notes": "Pilne",
+			"line_no": float64(2), "item_code": "A", "item_name": "Blacha", "unit": "kg", "qty": "10.25",
+			"base_qty": "1025", "received_qty": "4", "remaining_qty": "6.25",
+			"net_price": "12.345678", "net_amount": "126.54", "gross_amount": "155.64", "currency": "PLN", "notes": "Pilne",
+			"pz_qty": "4", "pz_count": float64(1), "pz_numbers": "PZ/1", "last_receipt_date": "2026-12-21T00:00:00Z",
+			"invoiced_qty": "4", "invoiced_net_amount": "49.38", "invoiced_gross_amount": "60.74", "invoiced_currency": "PLN",
+			"invoiced_net_amount_pln": "49.38", "invoiced_gross_amount_pln": "60.74",
+			"fz_count": float64(1), "fz_numbers": "FZ/1", "fz_external_numbers": "FV/2026/1",
 		},
 		{
-			"order_no": "ZD/2", "status": nil, "supplier": nil, "supplier_nip": nil,
+			"order_no": "ZD/2", "status": nil, "flag": nil, "delivery_status": "open",
+			"supplier": nil, "supplier_nip": nil,
 			"order_date": nil, "order_due_date": nil,
 			"expected_delivery_date": nil, "warehouse_code": nil,
-			"line_no": float64(1), "item_code": "B", "item_name": "Profil", "qty": "5",
-			"base_qty": nil, "received_qty": "0", "remaining_qty": "5", "net_price": nil, "notes": nil,
+			"line_no": float64(1), "item_code": "B", "item_name": "Profil", "unit": nil, "qty": "5",
+			"base_qty": nil, "received_qty": "0", "remaining_qty": "5",
+			"net_price": nil, "net_amount": nil, "gross_amount": nil, "currency": nil, "notes": nil,
+			"pz_qty": "0", "pz_count": float64(0), "pz_numbers": nil, "last_receipt_date": nil,
+			"invoiced_qty": "0", "invoiced_net_amount": nil, "invoiced_gross_amount": nil, "invoiced_currency": nil,
+			"invoiced_net_amount_pln": nil, "invoiced_gross_amount_pln": nil,
+			"fz_count": float64(0), "fz_numbers": nil, "fz_external_numbers": nil,
 		},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("unexpected purchase order mapping: %s", payload)
+	}
+}
+
+func TestPurchaseOrderRealizations(t *testing.T) {
+	nexo, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nexo.Close()
+	orderDate := time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC)
+	pzDate := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+	fzDate := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
+	columns := []string{
+		"order_no", "order_status", "order_flag", "order_date", "supplier", "supplier_nip",
+		"order_line_no", "item_code", "item_name", "unit", "order_qty", "order_net_price", "order_net_amount", "order_currency",
+		"pz_no", "pz_status", "pz_date", "pz_warehouse_code", "pz_line_no", "realized_qty", "pz_qty", "pz_base_qty",
+		"fz_no", "fz_external_no", "fz_status", "fz_date", "fz_line_no",
+		"fz_qty", "fz_base_qty", "fz_net_price", "fz_net_amount", "fz_gross_amount", "fz_currency",
+		"fz_fx_rate", "fz_net_amount_pln", "fz_gross_amount_pln",
+	}
+	rows := sqlmock.NewRows(columns).
+		AddRow("ZD 55/10/2026", "Do realizacji", "W trakcie przyjmowania (WMS)", orderDate, "Supplier", "1234567890",
+			2, "BUT150NOV", "Butelka 150ml", "szt", "89760", "0.15", "13464", "EUR",
+			"PZ 107/11/2026", "Przyjęty towar", pzDate, "MGS", 1, "35904", "53856", "53856",
+			"FZ 95/11/2026", "4157950", "Przyjęty towar i odebrane usługi", fzDate, 1,
+			"53856", "53856", "0.151", "8132.26", "8132.26", "EUR",
+			"4.48", "36434.15", "36434.15").
+		AddRow("ZD 55/10/2026", "Do realizacji", "W trakcie przyjmowania (WMS)", orderDate, "Supplier", "1234567890",
+			2, "BUT150NOV", "Butelka 150ml", "szt", "89760", "0.15", "13464", "EUR",
+			"PZ 72/11/2026", "Przyjęty towar", pzDate, "MGS", 1, "53856", "53856", "53856",
+			nil, nil, nil, nil, nil,
+			nil, nil, nil, nil, nil, nil,
+			nil, nil, nil)
+	mock.ExpectQuery(`FROM ModelDanychContainer\.Dokumenty d_zd`).WillReturnRows(rows)
+	gotRows, err := (Service{Nexo: nexo}).PurchaseOrderRealizations(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(gotRows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []map[string]any
+	if err := json.Unmarshal(payload, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0]["pz_no"] != "PZ 107/11/2026" || got[0]["realized_qty"] != "35904" ||
+		got[0]["pz_qty"] != "53856" || got[0]["fz_no"] != "FZ 95/11/2026" || got[0]["fz_external_no"] != "4157950" ||
+		got[0]["fz_net_amount_pln"] != "36434.15" || got[1]["fz_no"] != nil || got[1]["fz_qty"] != nil {
+		t.Fatalf("unexpected realizations mapping: %s", payload)
 	}
 }
 
@@ -260,15 +332,15 @@ func TestItems(t *testing.T) {
 	}
 	defer nexo.Close()
 	columns := []string{
-		"item_code", "item_name", "material_group", "item_type", "unit",
+		"item_code", "item_name", "material_group", "item_type", "unit", "buyer",
 		"default_supplier", "lead_time_days", "supplier_avg_lead_time_days",
 		"supplier_price", "net_price", "gross_price", "warehouse_code",
 		"min_qty", "max_qty", "qty", "reserved_qty", "available_qty",
 	}
 	rows := sqlmock.NewRows(columns).
-		AddRow("A", "Blacha", "Metal", "Towar", "kg", "Firma", 3, []byte("2.5"),
+		AddRow("A", "Blacha", "Metal", "Towar", "kg", "Kamil Żabicki", "Firma", 3, []byte("2.5"),
 			[]byte("9.123456"), "10", "12.3", "M1", "0", "50", "25", "5", "20").
-		AddRow("B", "Profil", nil, "Towar", nil, nil, nil, nil,
+		AddRow("B", "Profil", nil, "Towar", nil, nil, nil, nil, nil,
 			nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	mock.ExpectQuery(`FROM ModelDanychContainer\.Asortymenty`).WillReturnRows(rows)
 	items, err := (Service{Nexo: nexo}).Items(context.Background())
@@ -284,7 +356,7 @@ func TestItems(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []map[string]any{
-		{"item_code": "A", "item_name": "Blacha", "material_group": "Metal", "item_type": "Towar", "unit": "kg",
+		{"item_code": "A", "item_name": "Blacha", "material_group": "Metal", "item_type": "Towar", "unit": "kg", "buyer": "Kamil Żabicki",
 			"default_supplier": "Firma", "lead_time_days": float64(3), "supplier_avg_lead_time_days": "2.5",
 			"supplier_price": "9.123456", "net_price": "10", "gross_price": "12.3", "warehouse_code": "M1",
 			"min_qty": "0", "max_qty": "50", "qty": "25", "reserved_qty": "5", "available_qty": "20"},
