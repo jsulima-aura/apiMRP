@@ -1,5 +1,14 @@
 # AGENTS.md
 
+## Uruchamianie i testowanie (Go)
+
+Do testowania, budowania i lokalnego uruchamiania projektu używaj lokalnego Go (zamiast przebudowywać kontener Docker do szybkiej weryfikacji):
+
+- **Testy**: `go test ./...` (testy jednostkowe nie wymagają działającego MSSQL).
+- **Kompilacja**: `go build ./...`.
+- **Uruchomienie lokalne**: `go run ./cmd/api` (wymaga zmiennych środowiskowych z `.env` ustawionych w powłoce; serwer nasłuchuje na `:8000`).
+- **Ścieżka `go` na Windows**: jeśli w bieżącej powłoce `go` nie jest w `PATH`, dodaj `C:\Program Files\Go\bin` do `$env:Path`.
+
 ## Kompatybilność wsteczna endpointów
 
 Kontrakt API v1 definiuje [`API-MRP.md`](./API-MRP.md) — przeczytaj odpowiednią sekcję przed zmianą tras HTTP, modeli JSON, parametrów zapytań, kodów błędów lub zapytań SQL.
@@ -11,3 +20,10 @@ Każda zmiana w endpointach musi być **kompatybilna wstecznie** i zachowywać p
 - **Stała semantyka zapytań i filtrów**: zachowuj obecny zakres zwracanych wierszy oraz obsługę istniejących parametrów (np. `GET /api/v1/bom?default=true|false`). Zmianę wymagającą odejścia od obecnego kontraktu wprowadzaj pod nową trasą lub za jawnym parametrem opt-in, pozostawiając dotychczasowe wywołania bez zmian.
 - **Aktualizacja kontraktu**: po dodaniu nowych tras, parametrów lub pól zaktualizuj [`API-MRP.md`](./API-MRP.md).
 - **Weryfikacja**: przed zakończeniem uruchom `go test ./...` — wszystkie dotychczasowe testy muszą przechodzić z zachowaniem istniejących asercji, a nowe zachowanie pokryj testami dla ścieżki domyślnej (kompatybilnej wstecznie) i nowej.
+
+## Informacja dla aplikacji klienckiej
+
+Po każdej zakończonej zmianie dołącz w końcowej odpowiedzi krótką sekcję **„Co przekazać aplikacji korzystającej z API”** gotową do przekazania zespołowi/agentowi klienta:
+
+- **Gdy zmiana wpływa na API**: wskaż konkretne trasy, parametry zapytań, nowe pola i ich typy, kody błędów lub zmiany zachowania, podaj krótki przykład użycia oraz określ, czy zmiana po stronie klienta jest opcjonalna czy wymagana.
+- **Gdy zmiana jest wyłącznie wewnętrzna** (np. refaktoryzacja, testy, dokumentacja bez wpływu na kontrakt): wprost napisz, że po stronie klienta nie są wymagane żadne zmiany.

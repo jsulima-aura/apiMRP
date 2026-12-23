@@ -161,12 +161,18 @@ func TestLots(t *testing.T) {
 		"lot_id", "item_code", "item_name", "material_group", "item_type", "unit", "warehouse_code", "warehouse_name",
 		"lot_number", "expiry_date", "receipt_date", "qc_status",
 		"qty", "reserved_qty", "available_qty",
+		"receipt_doc_type", "receipt_doc_no", "receipt_qty", "receipt_currency", "receipt_fx_rate",
+		"unit_cost", "unit_cost_pln", "additional_cost_pln", "stock_value_pln", "cost_corrected", "cost_doc_no",
 	}
 	rows := sqlmock.NewRows(columns).
 		AddRow(116766, "A", "Surowiec A", "Oleje", "Towar", "kg", "MGS", "Magazyn Surowców",
-			"LOT-01", expiry, receipt, "released", []byte("510.5"), "15", []byte("495.5")).
+			"LOT-01", expiry, receipt, "released", []byte("510.5"), "15", []byte("495.5"),
+			"PZ", "PZ 153/12/2026", "600", "EUR", "4.4316",
+			"19.35", "85.75146", "0", "43776.12", true, "FZ 170/12/2026").
 		AddRow(116767, "B", "Surowiec B", nil, "Towar", nil, "MKJ", "Magazyn Kontroli Jakości",
-			nil, nil, receipt, "pending_qc", "10", "0", "10")
+			nil, nil, receipt, "pending_qc", "10", "0", "10",
+			nil, nil, nil, nil, nil,
+			nil, nil, "0", nil, false, nil)
 	mock.ExpectQuery(`FROM ModelDanychContainer\.Przychody`).WillReturnRows(rows)
 	lots, err := (Service{Nexo: nexo}).Lots(context.Background())
 	if err != nil {
@@ -187,6 +193,10 @@ func TestLots(t *testing.T) {
 			"warehouse_code": "MGS", "warehouse_name": "Magazyn Surowców",
 			"lot_number": "LOT-01", "expiry_date": "2028-09-21T00:00:00Z", "receipt_date": "2026-11-29T00:00:00Z",
 			"qc_status": "released", "qty": "510.5", "reserved_qty": "15", "available_qty": "495.5",
+			"receipt_doc_type": "PZ", "receipt_doc_no": "PZ 153/12/2026", "receipt_qty": "600",
+			"receipt_currency": "EUR", "receipt_fx_rate": "4.4316",
+			"unit_cost": "19.35", "unit_cost_pln": "85.75146", "additional_cost_pln": "0",
+			"stock_value_pln": "43776.12", "cost_corrected": true, "cost_doc_no": "FZ 170/12/2026",
 		},
 		{
 			"lot_id": float64(116767), "item_code": "B", "item_name": "Surowiec B", "unit": nil,
@@ -194,6 +204,10 @@ func TestLots(t *testing.T) {
 			"warehouse_code": "MKJ", "warehouse_name": "Magazyn Kontroli Jakości",
 			"lot_number": nil, "expiry_date": nil, "receipt_date": "2026-11-29T00:00:00Z",
 			"qc_status": "pending_qc", "qty": "10", "reserved_qty": "0", "available_qty": "10",
+			"receipt_doc_type": nil, "receipt_doc_no": nil, "receipt_qty": nil,
+			"receipt_currency": nil, "receipt_fx_rate": nil,
+			"unit_cost": nil, "unit_cost_pln": nil, "additional_cost_pln": "0",
+			"stock_value_pln": nil, "cost_corrected": false, "cost_doc_no": nil,
 		},
 	}
 	if !reflect.DeepEqual(got, want) {

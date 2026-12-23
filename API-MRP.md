@@ -21,7 +21,7 @@ Accept: application/json
 | GET | `source` | Jeden element `data` |
 |---|---|---|
 | `/api/v1/nexo/items` | `nexo` | Kartoteka w magazynie lub bez magazynu |
-| `/api/v1/nexo/lots` | `nexo` | Otwarta partia magazynowa (`qty > 0`) z terminem ważności i statusem QC |
+| `/api/v1/nexo/lots` | `nexo` | Otwarta partia magazynowa (`qty > 0`) z terminem ważności, statusem QC oraz kosztem przyjęcia i wyceną magazynową |
 | `/api/v1/nexo/purchase-orders` | `nexo` | Pozycja zamówienia do dostawcy (ZD) ze statusem dostawy oraz podsumowaniem PZ, FZ, KPZ i KFZ |
 | `/api/v1/nexo/purchase-orders/realizations` | `nexo` | Granularne powiązanie pozycji ZD → PZ (→ KPZ) → FZ z podsumowaniem korekt KPZ i KFZ |
 | `/api/v1/nexo/purchase-orders/corrections` | `nexo` | Granularne pozycje korekt KPZ i KFZ z powiązaniami do ZD, PZ i FZ |
@@ -147,6 +147,17 @@ interface MaterialLot {
   qty: Decimal
   reserved_qty: Decimal
   available_qty: Decimal
+  receipt_doc_type: "PZ" | "PW" | "KPZ" | "KWZ" | string | null
+  receipt_doc_no: string | null
+  receipt_qty: Decimal | null
+  receipt_currency: string | null
+  receipt_fx_rate: Decimal | null
+  unit_cost: Decimal | null
+  unit_cost_pln: Decimal | null
+  additional_cost_pln: Decimal
+  stock_value_pln: Decimal | null
+  cost_corrected: boolean
+  cost_doc_no: string | null
 }
 ```
 
@@ -162,6 +173,22 @@ partii, a `available_qty` ilość dostępna po rezerwacjach. `qc_status` wynika 
 `MKJ` -> `pending_qc`, `KWR` -> `quarantine`, `MGO` -> `rejected`, `MP` -> `receiving`,
 `MLB` -> `lab`, `MPRZ` -> `retention`, pozostałe magazyny (m.in. `MGS`, `MGP`, `MWG`,
 `ECOM`) -> `released`.
+
+Pola kosztowe pochodzą z powiązanego z partią przyjęcia (`Partie.Przyjecie_Id` →
+`Przyjecia` → aktualny wpis `KosztyZakupu` o najwyższym `Lp` + suma `KosztyDodatkowe`):
+- `receipt_doc_type` i `receipt_doc_no` wskazują dokument pierwotnego przyjęcia partii
+  (np. `PZ`, `PW`, `KPZ`, `KWZ`), a `receipt_qty` pierwotną ilość tego przyjęcia w jednostce
+  podstawowej (`unit`).
+- `receipt_currency` i `receipt_fx_rate` to waluta i kurs aktualnego kosztu zakupu partii
+  (`"1"` dla `PLN`).
+- `unit_cost` to jednostkowy koszt zakupu w walucie `receipt_currency`, `additional_cost_pln`
+  suma kosztów dodatkowych KKD w PLN dla przyjęcia (`"0"`, gdy brak), a `unit_cost_pln`
+  jednostkowy koszt magazynowy partii w PLN (z uwzględnieniem kursu i kosztów dodatkowych).
+- `stock_value_pln` to bieżąca wycena magazynowa otwartego stanu partii w danym magazynie
+  w PLN (`qty * unit_cost_pln`, zaokrąglona do 2 miejsc po przecinku).
+- `cost_corrected` wynosi `true`, gdy pierwotny koszt przyjęcia został zaktualizowany
+  późniejszym dokumentem (`FZ`, `KPZ` lub `KFZ`), a `cost_doc_no` zawiera numer tego
+  ostatniego dokumentu korygującego koszt (`null`, gdy obowiązuje koszt pierwotny).
 
 ## 2. Zamówienia do dostawców — `/api/v1/nexo/purchase-orders`
 

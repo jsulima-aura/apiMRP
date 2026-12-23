@@ -108,6 +108,8 @@ func (s Service) Lots(ctx context.Context) ([]Lot, error) {
 			&l.WarehouseCode, &l.WarehouseName, &l.LotNumber,
 			&l.ExpiryDate, &l.ReceiptDate, &l.QCStatus,
 			&l.Qty, &l.ReservedQty, &l.AvailableQty,
+			&l.ReceiptDocType, &l.ReceiptDocNo, &l.ReceiptQty, &l.ReceiptCurrency, &l.ReceiptFXRate,
+			&l.UnitCost, &l.UnitCostPLN, &l.AdditionalCostPLN, &l.StockValuePLN, &l.CostCorrected, &l.CostDocNo,
 		)
 	})
 }

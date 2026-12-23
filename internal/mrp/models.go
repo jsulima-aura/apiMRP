@@ -110,21 +110,32 @@ type Supplier struct {
 }
 
 type Lot struct {
-	LotID         int64           `json:"lot_id"`
-	ItemCode      string          `json:"item_code"`
-	ItemName      string          `json:"item_name"`
-	MaterialGroup *string         `json:"material_group"`
-	ItemType      string          `json:"item_type"`
-	Unit          *string         `json:"unit"`
-	WarehouseCode string          `json:"warehouse_code"`
-	WarehouseName string          `json:"warehouse_name"`
-	LotNumber     *string         `json:"lot_number"`
-	ExpiryDate    *time.Time      `json:"expiry_date"`
-	ReceiptDate   *time.Time      `json:"receipt_date"`
-	QCStatus      string          `json:"qc_status"`
-	Qty           decimal.Decimal `json:"qty"`
-	ReservedQty   decimal.Decimal `json:"reserved_qty"`
-	AvailableQty  decimal.Decimal `json:"available_qty"`
+	LotID             int64               `json:"lot_id"`
+	ItemCode          string              `json:"item_code"`
+	ItemName          string              `json:"item_name"`
+	MaterialGroup     *string             `json:"material_group"`
+	ItemType          string              `json:"item_type"`
+	Unit              *string             `json:"unit"`
+	WarehouseCode     string              `json:"warehouse_code"`
+	WarehouseName     string              `json:"warehouse_name"`
+	LotNumber         *string             `json:"lot_number"`
+	ExpiryDate        *time.Time          `json:"expiry_date"`
+	ReceiptDate       *time.Time          `json:"receipt_date"`
+	QCStatus          string              `json:"qc_status"`
+	Qty               decimal.Decimal     `json:"qty"`
+	ReservedQty       decimal.Decimal     `json:"reserved_qty"`
+	AvailableQty      decimal.Decimal     `json:"available_qty"`
+	ReceiptDocType    *string             `json:"receipt_doc_type"`
+	ReceiptDocNo      *string             `json:"receipt_doc_no"`
+	ReceiptQty        decimal.NullDecimal `json:"receipt_qty"`
+	ReceiptCurrency   *string             `json:"receipt_currency"`
+	ReceiptFXRate     decimal.NullDecimal `json:"receipt_fx_rate"`
+	UnitCost          decimal.NullDecimal `json:"unit_cost"`
+	UnitCostPLN       decimal.NullDecimal `json:"unit_cost_pln"`
+	AdditionalCostPLN decimal.Decimal     `json:"additional_cost_pln"`
+	StockValuePLN     decimal.NullDecimal `json:"stock_value_pln"`
+	CostCorrected     bool                `json:"cost_corrected"`
+	CostDocNo         *string             `json:"cost_doc_no"`
 }
 
 type Stock struct {
