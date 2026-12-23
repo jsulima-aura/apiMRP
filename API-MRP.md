@@ -1,6 +1,6 @@
 # Import ERP w aplikacji MRP — kontrakt API v1
 
-Cel: zaimplementować w MRP ręczny i cykliczny odczyt ośmiu zbiorów z InsERT nexo
+Cel: zaimplementować w MRP ręczny i cykliczny odczyt dziewięciu zbiorów z InsERT nexo
 i Asiston. API jest bezstanowe i tylko do odczytu. Nie zapisuje danych do MRP,
 nie uruchamia harmonogramu i nie wymaga od klienta dostępu do MSSQL.
 
@@ -22,8 +22,9 @@ Accept: application/json
 |---|---|---|
 | `/api/v1/nexo/items` | `nexo` | Kartoteka w magazynie lub bez magazynu |
 | `/api/v1/nexo/lots` | `nexo` | Otwarta partia magazynowa (`qty > 0`) z terminem ważności i statusem QC |
-| `/api/v1/nexo/purchase-orders` | `nexo` | Pozycja zamówienia do dostawcy (ZD) ze statusem dostawy oraz podsumowaniem PZ i FZ |
-| `/api/v1/nexo/purchase-orders/realizations` | `nexo` | Granularne powiązanie pozycji ZD → PZ → FZ (ilości, daty, ceny, kwoty, waluty) |
+| `/api/v1/nexo/purchase-orders` | `nexo` | Pozycja zamówienia do dostawcy (ZD) ze statusem dostawy oraz podsumowaniem PZ, FZ, KPZ i KFZ |
+| `/api/v1/nexo/purchase-orders/realizations` | `nexo` | Granularne powiązanie pozycji ZD → PZ (→ KPZ) → FZ z podsumowaniem korekt KPZ i KFZ |
+| `/api/v1/nexo/purchase-orders/corrections` | `nexo` | Granularne pozycje korekt KPZ i KFZ z powiązaniami do ZD, PZ i FZ |
 | `/api/v1/nexo/suppliers` | `nexo` | Dostawca z kontaktami, adresem i segmentacją |
 | `/api/v1/bom` | `wms` | Składnik nieusuniętej receptury; `?default=true` ogranicza wynik do domyślnych |
 | `/api/v1/production-orders/statuses` | `wms` | Nagłówek nieusuniętego zlecenia, również zakończonego |
@@ -202,6 +203,19 @@ interface PurchaseOrderLine {
   fz_count: Int64
   fz_numbers: string | null
   fz_external_numbers: string | null
+  kpz_count: Int64
+  kpz_numbers: string | null
+  kpz_qty_diff: Decimal
+  last_kpz_date: CalendarDate | null
+  kfz_count: Int64
+  kfz_numbers: string | null
+  kfz_external_numbers: string | null
+  last_kfz_date: CalendarDate | null
+  kfz_qty_diff: Decimal
+  kfz_net_amount_diff: Decimal | null
+  kfz_gross_amount_diff: Decimal | null
+  kfz_net_amount_pln_diff: Decimal | null
+  kfz_gross_amount_pln_diff: Decimal | null
 }
 ```
 
@@ -232,14 +246,25 @@ ponad `qty`), `pz_count` liczba powiązanych dokumentów PZ, `pz_numbers` ich nu
 (separator `; `), a `last_receipt_date` data ostatniego PZ.
 `net_price`, `net_amount` i `gross_amount` pochodzą z pozycji ZD w walucie `currency`.
 
-Dane faktur zakupu (FZ) są agregowane przez łańcuch `ZD → PZ → FZ`:
+Dane faktur zakupu (FZ) są agregowane przez łańcuch `ZD → PZ (→ KPZ*) → FZ`
+(uwzględniając faktury wystawione zarówno bezpośrednio do PZ, jak i po wcześniejszej
+korekcie KPZ):
 `invoiced_qty` to suma ilości z powiązanych pozycji FZ, `invoiced_net_amount`
 i `invoiced_gross_amount` to sumy w walucie faktury (`invoiced_currency`),
 `invoiced_net_amount_pln` i `invoiced_gross_amount_pln` to kwoty przeliczone na PLN
 według kursu dokumentu FZ, `fz_count` liczba powiązanych dokumentów FZ, `fz_numbers`
 ich numery wewnętrzne, a `fz_external_numbers` numery obce (dostawcy).
 Gdy pozycja nie ma powiązanej FZ, pola kwot i numerów FZ są `null`, a `invoiced_qty: "0"`
-i `fz_count: 0`. Przy imporcie sprawdzaj kolizje `(order_no, line_no)`.
+i `fz_count: 0`.
+
+Pola `kpz_*` i `kfz_*` podsumowują nieusunięte korekty powiązane z pozycją:
+- `kpz_count`, `kpz_numbers`, `kpz_qty_diff`, `last_kpz_date` obejmują korekty KPZ
+  wystawione zarówno do PZ (`PZ → KPZ*`), jak i wygenerowane automatycznie z FZ lub KFZ;
+- `kfz_count`, `kfz_numbers`, `kfz_external_numbers`, `last_kfz_date`, `kfz_qty_diff`
+  oraz delty kwot (`kfz_net_amount_diff`, `kfz_gross_amount_diff`,
+  `kfz_net_amount_pln_diff`, `kfz_gross_amount_pln_diff`) obejmują łańcuch korekt
+  `FZ → KFZ*`. Gdy brak korekt, liczniki wynoszą `0`, delty ilości `"0"`, a numery,
+  daty i delty kwot `null`. Przy imporcie sprawdzaj kolizje `(order_no, line_no)`.
 
 ## 2a. Realizacje ZD → PZ → FZ — `/api/v1/nexo/purchase-orders/realizations`
 
@@ -281,20 +306,107 @@ interface PurchaseOrderRealization {
   fz_fx_rate: Decimal | null
   fz_net_amount_pln: Decimal | null
   fz_gross_amount_pln: Decimal | null
+  kpz_count: Int64
+  kpz_numbers: string | null
+  last_kpz_date: CalendarDate | null
+  kpz_qty_diff: Decimal
+  effective_pz_qty: Decimal
+  kfz_count: Int64
+  kfz_numbers: string | null
+  kfz_external_numbers: string | null
+  last_kfz_date: CalendarDate | null
+  kfz_qty_diff: Decimal
+  kfz_net_amount_diff: Decimal | null
+  kfz_gross_amount_diff: Decimal | null
+  kfz_net_amount_pln_diff: Decimal | null
+  kfz_gross_amount_pln_diff: Decimal | null
+  effective_fz_qty: Decimal | null
+  effective_fz_net_amount: Decimal | null
+  effective_fz_gross_amount: Decimal | null
+  effective_fz_net_amount_pln: Decimal | null
+  effective_fz_gross_amount_pln: Decimal | null
 }
 ```
 
-Jeden wiersz na powiązanie `pozycja ZD → pozycja PZ (→ opcjonalna pozycja FZ)` dla
-nieusuniętych dokumentów. Używaj tego zbioru, gdy potrzebujesz rozbicia na poszczególne
-dokumenty PZ i FZ (np. wiele dostaw częściowych dla jednej pozycji ZD, różne daty przyjęć,
-różne ceny lub numery obce faktur dostawcy). Klucz wiersza to
-`(order_no, order_line_no, pz_no, pz_line_no, fz_no, fz_line_no)`.
+Jeden wiersz na powiązanie `pozycja ZD → pozycja PZ (→ opcjonalna pozycja FZ, również
+przez pośrednią korektę KPZ)` dla nieusuniętych dokumentów. Używaj tego zbioru, gdy
+potrzebujesz rozbicia na poszczególne dokumenty PZ i FZ (np. wiele dostaw częściowych
+dla jednej pozycji ZD, różne daty przyjęć, różne ceny lub numery obce faktur dostawcy).
+Klucz wiersza to `(order_no, order_line_no, pz_no, pz_line_no, fz_no, fz_line_no)`.
 
 `realized_qty` to ilość z `RealizacjePozycji` zaliczona na realizację ZD (przy nadwyżce
 ograniczona do salda ZD), natomiast `pz_qty` to faktyczna ilość z pozycji dokumentu PZ.
-Gdy PZ nie zostało jeszcze zafakturowane, wszystkie pola `fz_*` mają wartość `null`.
-Dla waluty `PLN` pole `fz_fx_rate` wynosi `"1"`; dla walut obcych jest to kurs z dokumentu FZ
-(`Kurs / LiczbaJednostek`), użyty również do wyliczenia `fz_net_amount_pln` i `fz_gross_amount_pln`.
+Gdy PZ nie zostało jeszcze zafakturowane, wszystkie pola `fz_*` oraz `effective_fz_*`
+mają wartość `null`. Dla waluty `PLN` pole `fz_fx_rate` wynosi `"1"`; dla walut obcych
+jest to kurs z dokumentu FZ (`Kurs / LiczbaJednostek`), użyty również do wyliczenia
+`fz_net_amount_pln` i `fz_gross_amount_pln`.
+
+Pola `kpz_*` i `kfz_*` pokazują korekty przypisane do danego wiersza realizacji:
+`effective_pz_qty = pz_qty + kpz_qty_diff`, a dla wierszy z fakturą pola
+`effective_fz_*` zawierają ilość i kwoty faktury skorygowane o sumę powiązanych `KFZ`.
+
+## 2a-bis. Korekty KPZ i KFZ — `/api/v1/nexo/purchase-orders/corrections`
+
+```ts
+interface PurchaseOrderCorrection {
+  correction_type: "KPZ" | "KFZ"
+  correction_no: string
+  correction_external_no: string | null
+  correction_status: string | null
+  correction_date: CalendarDate | null
+  supplier: string | null
+  supplier_nip: string | null
+  warehouse_code: string | null
+  generated_from_trade_doc: boolean
+  corrected_doc_type: "PZ" | "KPZ" | "FZ" | "KFZ" | null
+  corrected_doc_no: string | null
+  order_no: string | null
+  order_line_no: Int64 | null
+  pz_no: string | null
+  pz_line_no: Int64 | null
+  fz_no: string | null
+  fz_external_no: string | null
+  fz_line_no: Int64 | null
+  line_no: Int64
+  item_code: string | null
+  item_name: string | null
+  unit: string | null
+  reason: string | null
+  qty_before: Decimal | null
+  qty_after: Decimal
+  qty_diff: Decimal | null
+  base_qty_after: Decimal | null
+  base_qty_diff: Decimal | null
+  net_price_before: Decimal | null
+  net_price_after: Decimal | null
+  net_price_diff: Decimal | null
+  net_amount_before: Decimal | null
+  net_amount_after: Decimal | null
+  net_amount_diff: Decimal | null
+  gross_amount_before: Decimal | null
+  gross_amount_after: Decimal | null
+  gross_amount_diff: Decimal | null
+  currency: string | null
+  fx_rate: Decimal | null
+  net_amount_after_pln: Decimal | null
+  net_amount_diff_pln: Decimal | null
+  gross_amount_after_pln: Decimal | null
+  gross_amount_diff_pln: Decimal | null
+  notes: string | null
+}
+```
+
+Wszystkie pozycje nieusuniętych korekt przyjęcia zewnętrznego (`KPZ`, `DokumentKPZ`)
+oraz korekt faktur zakupu (`KFZ`, `DokumentKDZ`), niezależnie od tego, czy dokument
+źródłowy był powiązany z ZD (obejmuje m.in. pozycje dodane na KPZ, KPZ wygenerowane
+automatycznie z FZ/KFZ — `generated_from_trade_doc: true`, oraz korekty faktur
+kosztowych bez kartoteki, gdzie `item_code` może być `null`). Klucz wiersza to
+`(correction_type, correction_no, line_no)`.
+
+`qty_before` / `net_amount_before` / `gross_amount_before` to wartości sprzed korekty,
+`*_after` to wartości po korekcie, a `*_diff` to różnica (korekta na minus ma znak `-`).
+Gdy dokument można powiązać z łańcuchem dostawy, pola `order_no`, `pz_no` i `fz_no`
+wskazują odpowiednie dokumenty ZD, PZ i FZ.
 
 ## 2b. Dostawcy — `/api/v1/nexo/suppliers`
 

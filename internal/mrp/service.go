@@ -33,6 +33,9 @@ var purchaseSQL string
 //go:embed sql/purchase_order_realizations.sql
 var purchaseRealizationsSQL string
 
+//go:embed sql/purchase_order_corrections.sql
+var purchaseCorrectionsSQL string
+
 type Service struct {
 	WMS, Nexo *sql.DB
 }
@@ -120,6 +123,10 @@ func (s Service) PurchaseOrders(ctx context.Context) ([]PurchaseOrder, error) {
 			&o.InvoicedQty, &o.InvoicedNetAmount, &o.InvoicedGrossAmount, &o.InvoicedCurrency,
 			&o.InvoicedNetAmountPLN, &o.InvoicedGrossAmtPLN,
 			&o.FZCount, &o.FZNumbers, &o.FZExternalNumbers,
+			&o.KPZCount, &o.KPZNumbers, &o.KPZQtyDiff, &o.LastKPZDate,
+			&o.KFZCount, &o.KFZNumbers, &o.KFZExternalNumbers, &o.LastKFZDate,
+			&o.KFZQtyDiff, &o.KFZNetAmountDiff, &o.KFZGrossAmountDiff,
+			&o.KFZNetAmountPLNDiff, &o.KFZGrossAmtPLNDiff,
 		)
 	})
 }
@@ -133,6 +140,31 @@ func (s Service) PurchaseOrderRealizations(ctx context.Context) ([]PurchaseOrder
 			&o.FZNo, &o.FZExternalNo, &o.FZStatus, &o.FZDate, &o.FZLineNo,
 			&o.FZQty, &o.FZBaseQty, &o.FZNetPrice, &o.FZNetAmount, &o.FZGrossAmount, &o.FZCurrency,
 			&o.FZFXRate, &o.FZNetAmountPLN, &o.FZGrossAmountPLN,
+			&o.KPZCount, &o.KPZNumbers, &o.LastKPZDate, &o.KPZQtyDiff, &o.EffectivePZQty,
+			&o.KFZCount, &o.KFZNumbers, &o.KFZExternalNumbers, &o.LastKFZDate,
+			&o.KFZQtyDiff, &o.KFZNetAmountDiff, &o.KFZGrossAmountDiff,
+			&o.KFZNetAmountPLNDiff, &o.KFZGrossAmtPLNDiff,
+			&o.EffectiveFZQty, &o.EffectiveFZNetAmount, &o.EffectiveFZGrossAmount,
+			&o.EffectiveFZNetAmtPLN, &o.EffectiveFZGrossAmtPLN,
+		)
+	})
+}
+
+func (s Service) PurchaseOrderCorrections(ctx context.Context) ([]PurchaseOrderCorrection, error) {
+	return query(ctx, s.Nexo, purchaseCorrectionsSQL, func(r *sql.Rows, c *PurchaseOrderCorrection) error {
+		return r.Scan(
+			&c.CorrectionType, &c.CorrectionNo, &c.CorrectionExternalNo, &c.CorrectionStatus, &c.CorrectionDate,
+			&c.Supplier, &c.SupplierNIP, &c.WarehouseCode, &c.GeneratedFromTradeDoc,
+			&c.CorrectedDocType, &c.CorrectedDocNo,
+			&c.OrderNo, &c.OrderLineNo, &c.PZNo, &c.PZLineNo, &c.FZNo, &c.FZExternalNo, &c.FZLineNo,
+			&c.LineNo, &c.ItemCode, &c.ItemName, &c.Unit, &c.Reason,
+			&c.QtyBefore, &c.QtyAfter, &c.QtyDiff, &c.BaseQtyAfter, &c.BaseQtyDiff,
+			&c.NetPriceBefore, &c.NetPriceAfter, &c.NetPriceDiff,
+			&c.NetAmountBefore, &c.NetAmountAfter, &c.NetAmountDiff,
+			&c.GrossAmountBefore, &c.GrossAmountAfter, &c.GrossAmountDiff,
+			&c.Currency, &c.FXRate,
+			&c.NetAmountAfterPLN, &c.NetAmountDiffPLN, &c.GrossAmountAfterPLN, &c.GrossAmountDiffPLN,
+			&c.Notes,
 		)
 	})
 }

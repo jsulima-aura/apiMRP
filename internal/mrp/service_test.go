@@ -219,16 +219,26 @@ func TestPurchaseOrders(t *testing.T) {
 		"invoiced_qty", "invoiced_net_amount", "invoiced_gross_amount", "invoiced_currency",
 		"invoiced_net_amount_pln", "invoiced_gross_amount_pln",
 		"fz_count", "fz_numbers", "fz_external_numbers",
+		"kpz_count", "kpz_numbers", "kpz_qty_diff", "last_kpz_date",
+		"kfz_count", "kfz_numbers", "kfz_external_numbers", "last_kfz_date",
+		"kfz_qty_diff", "kfz_net_amount_diff", "kfz_gross_amount_diff",
+		"kfz_net_amount_pln_diff", "kfz_gross_amount_pln_diff",
 	}
+	kpzDate := issued.AddDate(0, 0, 3)
+	kfzDate := issued.AddDate(0, 0, 4)
 	rows := sqlmock.NewRows(columns).
 		AddRow("ZD/1", "Do realizacji", "W trakcie przyjmowania (WMS)", "partial", "Firma", "0123456789", issued, due, delivery, "M1",
 			2, "A", "Blacha", "kg", []byte("10.25"), "1025", "4", "6.25", "12.345678", "126.54", "155.64", "PLN", "Pilne",
 			"4", 1, "PZ/1", receipt,
-			"4", "49.38", "60.74", "PLN", "49.38", "60.74", 1, "FZ/1", "FV/2026/1").
+			"4", "49.38", "60.74", "PLN", "49.38", "60.74", 1, "FZ/1", "FV/2026/1",
+			1, "KPZ/1", "-1", kpzDate,
+			1, "KFZ/1", "FK/2026/1", kfzDate, "-1", "-12.35", "-15.19", "-12.35", "-15.19").
 		AddRow("ZD/2", nil, nil, "open", nil, nil, nil, nil, nil, nil,
 			1, "B", "Profil", nil, "5", nil, "0", "5", nil, nil, nil, nil, nil,
 			"0", 0, nil, nil,
-			"0", nil, nil, nil, nil, nil, 0, nil, nil)
+			"0", nil, nil, nil, nil, nil, 0, nil, nil,
+			0, nil, "0", nil,
+			0, nil, nil, nil, "0", nil, nil, nil, nil)
 	mock.ExpectQuery(`FROM ModelDanychContainer\.Dokumenty`).WillReturnRows(rows)
 	orders, err := (Service{Nexo: nexo}).PurchaseOrders(context.Background())
 	if err != nil {
@@ -255,6 +265,10 @@ func TestPurchaseOrders(t *testing.T) {
 			"invoiced_qty": "4", "invoiced_net_amount": "49.38", "invoiced_gross_amount": "60.74", "invoiced_currency": "PLN",
 			"invoiced_net_amount_pln": "49.38", "invoiced_gross_amount_pln": "60.74",
 			"fz_count": float64(1), "fz_numbers": "FZ/1", "fz_external_numbers": "FV/2026/1",
+			"kpz_count": float64(1), "kpz_numbers": "KPZ/1", "kpz_qty_diff": "-1", "last_kpz_date": "2026-12-22T00:00:00Z",
+			"kfz_count": float64(1), "kfz_numbers": "KFZ/1", "kfz_external_numbers": "FK/2026/1", "last_kfz_date": "2026-12-23T00:00:00Z",
+			"kfz_qty_diff": "-1", "kfz_net_amount_diff": "-12.35", "kfz_gross_amount_diff": "-15.19",
+			"kfz_net_amount_pln_diff": "-12.35", "kfz_gross_amount_pln_diff": "-15.19",
 		},
 		{
 			"order_no": "ZD/2", "status": nil, "flag": nil, "delivery_status": "open",
@@ -268,6 +282,10 @@ func TestPurchaseOrders(t *testing.T) {
 			"invoiced_qty": "0", "invoiced_net_amount": nil, "invoiced_gross_amount": nil, "invoiced_currency": nil,
 			"invoiced_net_amount_pln": nil, "invoiced_gross_amount_pln": nil,
 			"fz_count": float64(0), "fz_numbers": nil, "fz_external_numbers": nil,
+			"kpz_count": float64(0), "kpz_numbers": nil, "kpz_qty_diff": "0", "last_kpz_date": nil,
+			"kfz_count": float64(0), "kfz_numbers": nil, "kfz_external_numbers": nil, "last_kfz_date": nil,
+			"kfz_qty_diff": "0", "kfz_net_amount_diff": nil, "kfz_gross_amount_diff": nil,
+			"kfz_net_amount_pln_diff": nil, "kfz_gross_amount_pln_diff": nil,
 		},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -284,6 +302,8 @@ func TestPurchaseOrderRealizations(t *testing.T) {
 	orderDate := time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC)
 	pzDate := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
 	fzDate := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
+	kpzDate := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
+	kfzDate := time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC)
 	columns := []string{
 		"order_no", "order_status", "order_flag", "order_date", "supplier", "supplier_nip",
 		"order_line_no", "item_code", "item_name", "unit", "order_qty", "order_net_price", "order_net_amount", "order_currency",
@@ -291,6 +311,12 @@ func TestPurchaseOrderRealizations(t *testing.T) {
 		"fz_no", "fz_external_no", "fz_status", "fz_date", "fz_line_no",
 		"fz_qty", "fz_base_qty", "fz_net_price", "fz_net_amount", "fz_gross_amount", "fz_currency",
 		"fz_fx_rate", "fz_net_amount_pln", "fz_gross_amount_pln",
+		"kpz_count", "kpz_numbers", "last_kpz_date", "kpz_qty_diff", "effective_pz_qty",
+		"kfz_count", "kfz_numbers", "kfz_external_numbers", "last_kfz_date",
+		"kfz_qty_diff", "kfz_net_amount_diff", "kfz_gross_amount_diff",
+		"kfz_net_amount_pln_diff", "kfz_gross_amount_pln_diff",
+		"effective_fz_qty", "effective_fz_net_amount", "effective_fz_gross_amount",
+		"effective_fz_net_amount_pln", "effective_fz_gross_amount_pln",
 	}
 	rows := sqlmock.NewRows(columns).
 		AddRow("ZD 55/10/2026", "Do realizacji", "W trakcie przyjmowania (WMS)", orderDate, "Supplier", "1234567890",
@@ -298,13 +324,21 @@ func TestPurchaseOrderRealizations(t *testing.T) {
 			"PZ 107/11/2026", "Przyjęty towar", pzDate, "MGS", 1, "35904", "53856", "53856",
 			"FZ 95/11/2026", "4157950", "Przyjęty towar i odebrane usługi", fzDate, 1,
 			"53856", "53856", "0.151", "8132.26", "8132.26", "EUR",
-			"4.48", "36434.15", "36434.15").
+			"4.48", "36434.15", "36434.15",
+			1, "KPZ 3/11/2026", kpzDate, "-100", "53756",
+			1, "KFZ 2/12/2026", "128-2026-FK", kfzDate,
+			"-100", "-15.10", "-15.10", "-67.65", "-67.65",
+			"53756", "8117.16", "8117.16", "36366.50", "36366.50").
 		AddRow("ZD 55/10/2026", "Do realizacji", "W trakcie przyjmowania (WMS)", orderDate, "Supplier", "1234567890",
 			2, "BUT150NOV", "Butelka 150ml", "szt", "89760", "0.15", "13464", "EUR",
 			"PZ 72/11/2026", "Przyjęty towar", pzDate, "MGS", 1, "53856", "53856", "53856",
 			nil, nil, nil, nil, nil,
 			nil, nil, nil, nil, nil, nil,
-			nil, nil, nil)
+			nil, nil, nil,
+			0, nil, nil, "0", "53856",
+			0, nil, nil, nil,
+			"0", nil, nil, nil, nil,
+			nil, nil, nil, nil, nil)
 	mock.ExpectQuery(`FROM ModelDanychContainer\.Dokumenty d_zd`).WillReturnRows(rows)
 	gotRows, err := (Service{Nexo: nexo}).PurchaseOrderRealizations(context.Background())
 	if err != nil {
@@ -320,8 +354,79 @@ func TestPurchaseOrderRealizations(t *testing.T) {
 	}
 	if len(got) != 2 || got[0]["pz_no"] != "PZ 107/11/2026" || got[0]["realized_qty"] != "35904" ||
 		got[0]["pz_qty"] != "53856" || got[0]["fz_no"] != "FZ 95/11/2026" || got[0]["fz_external_no"] != "4157950" ||
-		got[0]["fz_net_amount_pln"] != "36434.15" || got[1]["fz_no"] != nil || got[1]["fz_qty"] != nil {
+		got[0]["fz_net_amount_pln"] != "36434.15" || got[0]["kpz_numbers"] != "KPZ 3/11/2026" ||
+		got[0]["effective_pz_qty"] != "53756" || got[0]["kfz_numbers"] != "KFZ 2/12/2026" ||
+		got[0]["effective_fz_net_amount_pln"] != "36366.5" ||
+		got[1]["fz_no"] != nil || got[1]["fz_qty"] != nil || got[1]["kpz_count"] != float64(0) ||
+		got[1]["effective_pz_qty"] != "53856" || got[1]["effective_fz_qty"] != nil {
 		t.Fatalf("unexpected realizations mapping: %s", payload)
+	}
+}
+
+func TestPurchaseOrderCorrections(t *testing.T) {
+	nexo, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nexo.Close()
+	corrDate := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
+	columns := []string{
+		"correction_type", "correction_no", "correction_external_no", "correction_status", "correction_date",
+		"supplier", "supplier_nip", "warehouse_code", "generated_from_trade_doc",
+		"corrected_doc_type", "corrected_doc_no",
+		"order_no", "order_line_no", "pz_no", "pz_line_no", "fz_no", "fz_external_no", "fz_line_no",
+		"line_no", "item_code", "item_name", "unit", "reason",
+		"qty_before", "qty_after", "qty_diff", "base_qty_after", "base_qty_diff",
+		"net_price_before", "net_price_after", "net_price_diff",
+		"net_amount_before", "net_amount_after", "net_amount_diff",
+		"gross_amount_before", "gross_amount_after", "gross_amount_diff",
+		"currency", "fx_rate",
+		"net_amount_after_pln", "net_amount_diff_pln", "gross_amount_after_pln", "gross_amount_diff_pln",
+		"notes",
+	}
+	rows := sqlmock.NewRows(columns).
+		AddRow("KPZ", "KPZ 2/11/2026", "P27675", "Przyjęty towar", corrDate,
+			"MPI NutriPharma B.V.", nil, "MP", false,
+			"PZ", "PZ 26/11/2026",
+			"ZD 2/12/2025", 1, "PZ 26/11/2026", 1, "FZ 42/11/2026", "P27675", 1,
+			1, "VCAPS 0", "Kapsułki size 0", "szt", "Pomyłka w cenie",
+			"1500000", "1500000", "0", "1500000", "0",
+			"3.3", "0.00303", "-3.29697",
+			"4950000", "4545", "-4945455",
+			"4950000", "4545", "-4945455",
+			"EUR", "4.3925",
+			"19963.91", "-21722911.09", "19963.91", "-21722911.09",
+			nil).
+		AddRow("KFZ", "KFK 1/11/2026", "FSK/1", nil, nil,
+			nil, nil, nil, false,
+			"FZ", "FK 124/11/2026",
+			nil, nil, nil, nil, "FK 124/11/2026", "FS/1", 2,
+			2, nil, nil, nil, nil,
+			"1", "1", "0", "1", "0",
+			"614.25", "590", "-24.25",
+			"614.25", "590", "-24.25",
+			"755.53", "725.70", "-29.83",
+			"PLN", "1",
+			"590", "-24.25", "725.70", "-29.83",
+			"Korekta ceny")
+	mock.ExpectQuery(`FROM corr_base cb`).WillReturnRows(rows)
+	gotRows, err := (Service{Nexo: nexo}).PurchaseOrderCorrections(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(gotRows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []map[string]any
+	if err := json.Unmarshal(payload, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0]["correction_type"] != "KPZ" || got[0]["correction_no"] != "KPZ 2/11/2026" ||
+		got[0]["order_no"] != "ZD 2/12/2025" || got[0]["fz_no"] != "FZ 42/11/2026" || got[0]["generated_from_trade_doc"] != false ||
+		got[1]["correction_type"] != "KFZ" || got[1]["order_no"] != nil || got[1]["item_code"] != nil ||
+		got[1]["net_amount_diff_pln"] != "-24.25" {
+		t.Fatalf("unexpected corrections mapping: %s", payload)
 	}
 }
 

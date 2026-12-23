@@ -3,8 +3,9 @@
 Bezstanowe API tylko do odczytu (Go 1.23+). Import ręczny i harmonogram obsługuje MRP.
 Nexo korzysta z docelowych zapytań dla [kartotek](./internal/mrp/sql/items.sql),
 [partii magazynowych](./internal/mrp/sql/lots.sql), [dostawców](./internal/mrp/sql/suppliers.sql),
-[zamówień do dostawców](./internal/mrp/sql/purchase_orders.sql)
-i [realizacji ZD → PZ → FZ](./internal/mrp/sql/purchase_order_realizations.sql).
+[zamówień do dostawców](./internal/mrp/sql/purchase_orders.sql),
+[realizacji ZD → PZ → FZ](./internal/mrp/sql/purchase_order_realizations.sql)
+i [korekt KPZ/KFZ](./internal/mrp/sql/purchase_order_corrections.sql).
 Asiston udostępnia [BOM](./internal/mrp/sql/bom.sql), [statusy ZLP](./internal/mrp/sql/production_order_statuses.sql) i [otwarte zapotrzebowanie produkcyjne](./internal/mrp/sql/production_orders.sql).
 Tylko `/api/v1/wms/stock` nadal zwraca zero wierszy po udanym połączeniu z MSSQL.
 Nie uruchamiaj importu stanów WMS przed podmianą tego zapytania.
@@ -79,8 +80,9 @@ Wszystkie trasy używają GET. Tylko `/health` nie wymaga nagłówka
 | `/api/v1/wms/stock` | wms | Indeksy, stany, minima i maksima (niegotowe — użyj `/api/v1/nexo/items` i `/api/v1/nexo/lots`) |
 | `/api/v1/nexo/items` | nexo | Kartoteki towarowe, zakupowiec, lead time, domyślni dostawcy, ceny i stany według magazynu |
 | `/api/v1/nexo/lots` | nexo | Otwarte partie magazynowe z numerem partii, terminem ważności, saldami i `qc_status` |
-| `/api/v1/nexo/purchase-orders` | nexo | Pozycje wszystkich ZD, statusy dostaw, flagi WMS oraz podsumowanie powiązanych PZ i FZ |
-| `/api/v1/nexo/purchase-orders/realizations` | nexo | Granularne powiązania pozycji ZD → PZ → FZ (ilości, daty, ceny, kwoty, waluty, kursy) |
+| `/api/v1/nexo/purchase-orders` | nexo | Pozycje wszystkich ZD, statusy dostaw, flagi WMS oraz podsumowanie powiązanych PZ, FZ, KPZ i KFZ |
+| `/api/v1/nexo/purchase-orders/realizations` | nexo | Granularne powiązania pozycji ZD → PZ (→ KPZ) → FZ (ilości, daty, ceny, kwoty, waluty, kursy, korekty KPZ/KFZ) |
+| `/api/v1/nexo/purchase-orders/corrections` | nexo | Pozycje wszystkich nieusuniętych korekt KPZ i KFZ z powiązaniami do ZD, PZ i FZ |
 
 BOM: każdy wiersz to materiał lub półprodukt nieusuniętej receptury.
 `status` określa `approved` i `archived`. `?default=true` wybiera `is_default: true`,
@@ -138,9 +140,14 @@ Dodatkowo zwracane jest podsumowanie powiązanych PZ (`pz_qty`, `pz_count`, `pz_
 `fz_numbers`, `fz_external_numbers`).
 
 Realizacje ZD → PZ → FZ: `/api/v1/nexo/purchase-orders/realizations` zwraca jeden wiersz
-na powiązanie pozycji ZD z pozycją PZ (i opcjonalnie pozycją FZ), wraz z dokładnymi
-ilościami (`realized_qty`, `pz_qty`, `fz_qty`), datami, cenami, kwotami netto/brutto,
-walutą, kursem oraz przeliczeniem kwot FZ na PLN.
+na powiązanie pozycji ZD z pozycją PZ (i opcjonalnie pozycją FZ, w tym przez pośrednią
+korektę KPZ), wraz z dokładnymi ilościami (`realized_qty`, `pz_qty`, `fz_qty`), datami,
+cenami, kwotami netto/brutto, walutą, kursem, przeliczeniem kwot FZ na PLN oraz
+podsumowaniem korekt KPZ/KFZ i wartościami efektywnymi (`effective_pz_qty`, `effective_fz_*`).
+
+Korekty KPZ i KFZ: `/api/v1/nexo/purchase-orders/corrections` zwraca wszystkie nieusunięte
+pozycje dokumentów `KPZ` i `KFZ` (również niepowiązanych z ZD lub dodanych na korekcie)
+z wartościami przed/po/różnicą oraz powiązaniem do ZD, PZ i FZ.
 
 PowerShell (wprowadź ten sam token co w `.env`):
 
@@ -159,6 +166,7 @@ Invoke-RestMethod "$base/api/v1/nexo/items" -Headers $headers
 Invoke-RestMethod "$base/api/v1/nexo/lots" -Headers $headers
 Invoke-RestMethod "$base/api/v1/nexo/purchase-orders" -Headers $headers
 Invoke-RestMethod "$base/api/v1/nexo/purchase-orders/realizations" -Headers $headers
+Invoke-RestMethod "$base/api/v1/nexo/purchase-orders/corrections" -Headers $headers
 ```
 
 curl (Bash, z ustawioną zmienną `API_TOKEN`):
