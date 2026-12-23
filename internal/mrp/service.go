@@ -24,6 +24,9 @@ var stockSQL string
 //go:embed sql/items.sql
 var itemsSQL string
 
+//go:embed sql/item_units.sql
+var itemUnitsSQL string
+
 //go:embed sql/lots.sql
 var lotsSQL string
 
@@ -97,6 +100,16 @@ func (s Service) Items(ctx context.Context) ([]Item, error) {
 			&i.DefaultSupplier, &i.LeadTimeDays, &i.SupplierAvgLeadTimeDays,
 			&i.SupplierPrice, &i.NetPrice, &i.GrossPrice, &i.WarehouseCode,
 			&i.MinQty, &i.MaxQty, &i.Qty, &i.ReservedQty, &i.AvailableQty,
+		)
+	})
+}
+
+func (s Service) ItemUnits(ctx context.Context) ([]ItemUnit, error) {
+	return query(ctx, s.Nexo, itemUnitsSQL, func(r *sql.Rows, u *ItemUnit) error {
+		return r.Scan(
+			&u.ItemCode, &u.ItemName, &u.Unit, &u.UnitName, &u.BaseUnit,
+			&u.IsBase, &u.IsPurchaseDefault, &u.IsSalesDefault, &u.IsWarehouseDefault,
+			&u.Precision, &u.Barcode, &u.UnitQty, &u.BaseQty, &u.ToBaseFactor, &u.ConversionSource,
 		)
 	})
 }

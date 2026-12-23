@@ -1,6 +1,6 @@
 # Import ERP w aplikacji MRP — kontrakt API v1
 
-Cel: zaimplementować w MRP ręczny i cykliczny odczyt dziewięciu zbiorów z InsERT nexo
+Cel: zaimplementować w MRP ręczny i cykliczny odczyt dziesięciu zbiorów z InsERT nexo
 i Asiston. API jest bezstanowe i tylko do odczytu. Nie zapisuje danych do MRP,
 nie uruchamia harmonogramu i nie wymaga od klienta dostępu do MSSQL.
 
@@ -21,6 +21,7 @@ Accept: application/json
 | GET | `source` | Jeden element `data` |
 |---|---|---|
 | `/api/v1/nexo/items` | `nexo` | Kartoteka w magazynie lub bez magazynu |
+| `/api/v1/nexo/items/units` | `nexo` | Jednostka miary przypisana do kartoteki wraz z przelicznikiem na jednostkę podstawową |
 | `/api/v1/nexo/lots` | `nexo` | Otwarta partia magazynowa (`qty > 0`) z terminem ważności, statusem QC oraz kosztem przyjęcia i wyceną magazynową |
 | `/api/v1/nexo/purchase-orders` | `nexo` | Pozycja zamówienia do dostawcy (ZD) ze statusem dostawy oraz podsumowaniem PZ, FZ, KPZ i KFZ |
 | `/api/v1/nexo/purchase-orders/realizations` | `nexo` | Granularne powiązanie pozycji ZD → PZ (→ KPZ) → FZ z podsumowaniem korekt KPZ i KFZ |
@@ -127,6 +128,53 @@ od `available_qty`. `max_qty` to stan optymalny nexo.
 podstawowego. `supplier_price` jest ceną deklarowaną przez dostawcę, `net_price`
 i `gross_price` pochodzą z cennika bazowego z preferencją jednostki podstawowej.
 API nie zwraca waluty.
+
+## 1a. Jednostki miar i przeliczniki — `/api/v1/nexo/items/units`
+
+```ts
+interface ItemUnit {
+  item_code: string
+  item_name: string
+  unit: string
+  unit_name: string | null
+  base_unit: string | null
+  is_base: boolean
+  is_purchase_default: boolean
+  is_sales_default: boolean
+  is_warehouse_default: boolean
+  precision: Int64 | null
+  barcode: string | null
+  unit_qty: Decimal | null
+  base_qty: Decimal | null
+  to_base_factor: Decimal | null
+  conversion_source: "base" | "item" | "global" | "none"
+}
+```
+
+Wszystkie jednostki miar przypisane w nexo (`JednostkiMiarAsortymentow`) do aktywnego
+asortymentu magazynowego spoza kosza — ten sam zakres kartotek co `/api/v1/nexo/items`.
+Kluczem wiersza jest `(item_code, unit)`. Każda kartoteka ma wiersz dla swojej jednostki
+podstawowej (`is_base: true`) oraz po jednym wierszu dla każdej jednostki dodatkowej
+(np. `szt`, `op`, `g`, `t`) zdefiniowanej na zakładce „Miary” w nexo.
+
+Flagi `is_purchase_default`, `is_sales_default` i `is_warehouse_default` wskazują
+domyślne jednostki odpowiednio dla zakupu (ZD), sprzedaży i magazynu.
+
+Przeliczanie ilości z jednostki `unit` na jednostkę podstawową `base_unit` (np. gdy ZD
+jest wystawione w `szt`, a jednostką podstawową kartoteki jest `kg`):
+- Relacja przelicznika ma postać `unit_qty` jednostek `unit` = `base_qty` jednostek `base_unit`
+  (np. `1 szt = 25 kg` → `unit_qty: "1"`, `base_qty: "25"`, `to_base_factor: "25"`;
+  `1000 g = 1 kg` → `unit_qty: "1000"`, `base_qty: "1"`, `to_base_factor: "0.001"`).
+- `qty_w_jednostce_podstawowej = qty_w_unit * to_base_factor` (dla dokładności ułamków
+  okresowych preferuj `qty_w_unit * base_qty / unit_qty`).
+- `conversion_source` określa źródło przelicznika:
+  - `base` — jednostka podstawowa kartoteki (`1:1`),
+  - `item` — przelicznik zdefiniowany na kartotece (`PrzelicznikiJednostekMiarAsortymentu`,
+    w tym wielopoziomowe łańcuchy np. `karton → szt → kg` oraz łańcuchy hybrydowe),
+  - `global` — przelicznik ze słownika jednostek miar nexo (`PrzelicznikiJednostekMiar`,
+    np. `g ↔ kg`, `t ↔ kg`),
+  - `none` — jednostka przypisana do kartoteki bez zdefiniowanego przelicznika do jednostki
+    podstawowej (`unit_qty`, `base_qty`, `to_base_factor` mają wartość `null`).
 
 ## 1b. Partie magazynowe — `/api/v1/nexo/lots`
 

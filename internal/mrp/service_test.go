@@ -490,3 +490,59 @@ func TestItems(t *testing.T) {
 		t.Fatalf("unexpected item mapping: %s", payload)
 	}
 }
+
+func TestItemUnits(t *testing.T) {
+	nexo, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nexo.Close()
+	columns := []string{
+		"item_code", "item_name", "unit", "unit_name", "base_unit",
+		"is_base", "is_purchase_default", "is_sales_default", "is_warehouse_default",
+		"precision", "barcode", "unit_qty", "base_qty", "to_base_factor", "conversion_source",
+	}
+	rows := sqlmock.NewRows(columns).
+		AddRow("MAT-01", "Surowiec A", "kg", "Kilogram", "kg", true, false, true, true, 6, nil, "1", "1", "1", "base").
+		AddRow("MAT-01", "Surowiec A", "szt", "Sztuka", "kg", false, true, false, false, 4, "5901234567890", "1", "25", "25", "item").
+		AddRow("MAT-01", "Surowiec A", "g", "Gram", "kg", false, false, false, false, 4, nil, "1000", "1", "0.001", "global").
+		AddRow("MAT-02", "Surowiec B", "op", nil, "kg", false, false, false, false, nil, nil, nil, nil, nil, "none")
+	mock.ExpectQuery(`FROM ModelDanychContainer\.PrzelicznikiJednostekMiarAsortymentu`).WillReturnRows(rows)
+	units, err := (Service{Nexo: nexo}).ItemUnits(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(units)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []map[string]any
+	if err := json.Unmarshal(payload, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{
+		{
+			"item_code": "MAT-01", "item_name": "Surowiec A", "unit": "kg", "unit_name": "Kilogram", "base_unit": "kg",
+			"is_base": true, "is_purchase_default": false, "is_sales_default": true, "is_warehouse_default": true,
+			"precision": float64(6), "barcode": nil, "unit_qty": "1", "base_qty": "1", "to_base_factor": "1", "conversion_source": "base",
+		},
+		{
+			"item_code": "MAT-01", "item_name": "Surowiec A", "unit": "szt", "unit_name": "Sztuka", "base_unit": "kg",
+			"is_base": false, "is_purchase_default": true, "is_sales_default": false, "is_warehouse_default": false,
+			"precision": float64(4), "barcode": "5901234567890", "unit_qty": "1", "base_qty": "25", "to_base_factor": "25", "conversion_source": "item",
+		},
+		{
+			"item_code": "MAT-01", "item_name": "Surowiec A", "unit": "g", "unit_name": "Gram", "base_unit": "kg",
+			"is_base": false, "is_purchase_default": false, "is_sales_default": false, "is_warehouse_default": false,
+			"precision": float64(4), "barcode": nil, "unit_qty": "1000", "base_qty": "1", "to_base_factor": "0.001", "conversion_source": "global",
+		},
+		{
+			"item_code": "MAT-02", "item_name": "Surowiec B", "unit": "op", "unit_name": nil, "base_unit": "kg",
+			"is_base": false, "is_purchase_default": false, "is_sales_default": false, "is_warehouse_default": false,
+			"precision": nil, "barcode": nil, "unit_qty": nil, "base_qty": nil, "to_base_factor": nil, "conversion_source": "none",
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unexpected item units mapping: %s", payload)
+	}
+}

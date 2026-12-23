@@ -44,6 +44,20 @@ func (mockRepo) Items(context.Context) ([]mrp.Item, error) {
 	return []mrp.Item{{ItemCode: "NEXO-1"}}, nil
 }
 
+func (mockRepo) ItemUnits(context.Context) ([]mrp.ItemUnit, error) {
+	base := "kg"
+	return []mrp.ItemUnit{{
+		ItemCode:         "NEXO-1",
+		ItemName:         "Surowiec A",
+		Unit:             "szt",
+		BaseUnit:         &base,
+		UnitQty:          decimal.NullDecimal{Decimal: decimal.New(1, 0), Valid: true},
+		BaseQty:          decimal.NullDecimal{Decimal: decimal.New(25, 0), Valid: true},
+		ToBaseFactor:     decimal.NullDecimal{Decimal: decimal.New(25, 0), Valid: true},
+		ConversionSource: "item",
+	}}, nil
+}
+
 func (mockRepo) Lots(context.Context) ([]mrp.Lot, error) {
 	return []mrp.Lot{{LotID: 1, ItemCode: "NEXO-1", WarehouseCode: "MGS", QCStatus: "released", Qty: decimal.New(10, 0)}}, nil
 }
@@ -82,6 +96,7 @@ func TestHealthAndAuth(t *testing.T) {
 		"/api/v1/nexo/suppliers":             "nexo",
 		"/api/v1/wms/stock":                  "wms",
 		"/api/v1/nexo/items":                        "nexo",
+		"/api/v1/nexo/items/units":                  "nexo",
 		"/api/v1/nexo/lots":                         "nexo",
 		"/api/v1/nexo/purchase-orders":              "nexo",
 		"/api/v1/nexo/purchase-orders/realizations": "nexo",
@@ -108,6 +123,9 @@ func TestHealthAndAuth(t *testing.T) {
 			}
 			if path == "/api/v1/nexo/items" && (*result.Count != 1 || result.Data[0]["item_code"] != "NEXO-1") {
 				t.Fatalf("invalid items: %s", w.Body)
+			}
+			if path == "/api/v1/nexo/items/units" && (*result.Count != 1 || result.Data[0]["to_base_factor"] != "25" || result.Data[0]["conversion_source"] != "item") {
+				t.Fatalf("invalid item units: %s", w.Body)
 			}
 			if path == "/api/v1/nexo/lots" && (*result.Count != 1 || result.Data[0]["qc_status"] != "released") {
 				t.Fatalf("invalid lots: %s", w.Body)

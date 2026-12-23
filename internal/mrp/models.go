@@ -166,6 +166,24 @@ type Item struct {
 	AvailableQty            decimal.NullDecimal `json:"available_qty"`
 }
 
+type ItemUnit struct {
+	ItemCode           string              `json:"item_code"`
+	ItemName           string              `json:"item_name"`
+	Unit               string              `json:"unit"`
+	UnitName           *string             `json:"unit_name"`
+	BaseUnit           *string             `json:"base_unit"`
+	IsBase             bool                `json:"is_base"`
+	IsPurchaseDefault  bool                `json:"is_purchase_default"`
+	IsSalesDefault     bool                `json:"is_sales_default"`
+	IsWarehouseDefault bool                `json:"is_warehouse_default"`
+	Precision          *int64              `json:"precision"`
+	Barcode            *string             `json:"barcode"`
+	UnitQty            decimal.NullDecimal `json:"unit_qty"`
+	BaseQty            decimal.NullDecimal `json:"base_qty"`
+	ToBaseFactor       decimal.NullDecimal `json:"to_base_factor"`
+	ConversionSource   string              `json:"conversion_source"`
+}
+
 type PurchaseOrder struct {
 	OrderNo              string              `json:"order_no"`
 	Status               *string             `json:"status"`
