@@ -27,6 +27,9 @@ var stockSQL string
 //go:embed sql/wms_lots.sql
 var wmsLotsSQL string
 
+//go:embed sql/wms_movements.sql
+var wmsMovementsSQL string
+
 //go:embed sql/items.sql
 var itemsSQL string
 
@@ -130,6 +133,32 @@ func (s Service) WMSLots(ctx context.Context) ([]WMSLot, error) {
 	})
 }
 
+func (s Service) WMSMovements(ctx context.Context, filter WMSMovementsFilter) ([]WMSMovement, error) {
+	var fromArg, toArg sql.NullTime
+	if filter.From != nil {
+		fromArg = sql.NullTime{Time: *filter.From, Valid: true}
+	}
+	if filter.ToExclusive != nil {
+		toArg = sql.NullTime{Time: *filter.ToExclusive, Valid: true}
+	}
+	return query(ctx, s.WMS, wmsMovementsSQL, func(r *sql.Rows, m *WMSMovement) error {
+		return r.Scan(
+			&m.MovementID, &m.MovementDateUTC, &m.Direction, &m.MovementType, &m.WMSModule,
+			&m.DocumentID, &m.WMSDocNo, &m.BaseDocNo, &m.ReferenceNo, &m.ERPDocNo, &m.ProductionOrderNo,
+			&m.ItemCode, &m.ItemName, &m.MaterialGroup, &m.ItemType, &m.Unit,
+			&m.BatchID, &m.LotNumber, &m.ExpiryDate, &m.Qty,
+			&m.FromWarehouseCode, &m.FromWarehouseName, &m.FromLocation, &m.FromQCStatus,
+			&m.ToWarehouseCode, &m.ToWarehouseName, &m.ToLocation, &m.ToQCStatus,
+			&m.IsCrossWarehouse,
+			&m.ContractorCode, &m.ContractorName, &m.ContractorNIP,
+		)
+	},
+		sql.Named("include_staging", filter.IncludeStaging),
+		sql.Named("from", fromArg),
+		sql.Named("to", toArg),
+	)
+}
+
 func (s Service) Items(ctx context.Context) ([]Item, error) {
 	return query(ctx, s.Nexo, itemsSQL, func(r *sql.Rows, i *Item) error {
 		return r.Scan(
@@ -221,8 +250,8 @@ func (s Service) PurchaseOrderCorrections(ctx context.Context) ([]PurchaseOrderC
 	})
 }
 
-func query[T any](ctx context.Context, pool *sql.DB, statement string, scan func(*sql.Rows, *T) error) ([]T, error) {
-	rows, err := pool.QueryContext(ctx, statement)
+func query[T any](ctx context.Context, pool *sql.DB, statement string, scan func(*sql.Rows, *T) error, args ...any) ([]T, error) {
+	rows, err := pool.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, err
 	}

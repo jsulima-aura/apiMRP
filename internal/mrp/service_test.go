@@ -2,6 +2,7 @@ package mrp
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"reflect"
 	"testing"
@@ -756,5 +757,125 @@ func TestProductionOrderTraceabilityMapping(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("unexpected production order traceability mapping: %s", payload)
+	}
+}
+
+func TestWMSMovementsMapping(t *testing.T) {
+	wms, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wms.Close()
+	dt1 := time.Date(2026, 12, 30, 8, 15, 0, 0, time.UTC)
+	dt2 := time.Date(2026, 12, 29, 17, 22, 52, 0, time.UTC)
+	exp := time.Date(2028, 5, 18, 0, 0, 0, 0, time.UTC)
+	columns := []string{
+		"movement_id", "movement_date_utc", "direction", "movement_type", "wms_module",
+		"document_id", "wms_doc_no", "base_doc_no", "reference_no", "erp_doc_no", "production_order_no",
+		"item_code", "item_name", "material_group", "item_type", "unit",
+		"batch_id", "lot_number", "expiry_date", "qty",
+		"from_warehouse_code", "from_warehouse_name", "from_location", "from_qc_status",
+		"to_warehouse_code", "to_warehouse_name", "to_location", "to_qc_status",
+		"is_cross_warehouse",
+		"contractor_code", "contractor_name", "contractor_nip",
+	}
+	rows := sqlmock.NewRows(columns).
+		AddRow(
+			1001, dt1, "in", "receipt", "receipt",
+			500, "ZD 275/12/2026", "ZD 275/12/2026", nil, "PZ 258/12/2026", nil,
+			"KCAH", "Surowiec K", "Surowce", "Towar", "kg",
+			11200, "2AX2604018", exp, []byte("175.00000"),
+			nil, nil, nil, nil,
+			"MP", "Magazyn Przyjęć", "BUF-01-BRAMY", "receiving",
+			false,
+			"DOST01", "Dostawca Sp. z o.o.", "1234567890",
+		).
+		AddRow(
+			1002, dt1, "transfer", "transfer", "quick_transfers",
+			501, "5164/QZZL/WMS/12/2026", nil, nil, "MP 5799/12/2026; MW 5799/12/2026", nil,
+			"KCAH", "Surowiec K", "Surowce", "Towar", "kg",
+			11200, "2AX2604018", exp, []byte("13.36000"),
+			"MKJ", "Magazyn Kontroli Jakości", "KJ-01", "pending_qc",
+			"MGS", "Magazyn Surowców", "Z-01-0-02", "released",
+			true,
+			nil, nil, nil,
+		).
+		AddRow(
+			1003, dt2, "out", "production_issue", "picking",
+			502, "419/MES/12/2026", nil, nil, "RW 970/12/2026", "417/26/ZP",
+			"VER", "Verisol", nil, "Towar", "kg",
+			13183, "8626168", nil, []byte("38.07000"),
+			"MGP", "Magazyn Produkcji", "Maszyna-1", "released",
+			nil, nil, nil, nil,
+			false,
+			nil, nil, nil,
+		)
+	from := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	toExcl := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	mock.ExpectQuery(`FROM documents_packed_positions AS dpp`).
+		WithArgs(
+			sql.Named("include_staging", false),
+			sql.Named("from", sql.NullTime{Time: from, Valid: true}),
+			sql.Named("to", sql.NullTime{Time: toExcl, Valid: true}),
+		).
+		WillReturnRows(rows)
+	movements, err := (Service{WMS: wms}).WMSMovements(context.Background(), WMSMovementsFilter{
+		From:        &from,
+		ToExclusive: &toExcl,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(movements)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []map[string]any
+	if err := json.Unmarshal(payload, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{
+		{
+			"movement_id": float64(1001), "movement_date_utc": "2026-12-30T08:15:00Z",
+			"direction": "in", "movement_type": "receipt", "wms_module": "receipt",
+			"document_id": float64(500), "wms_doc_no": "ZD 275/12/2026", "base_doc_no": "ZD 275/12/2026",
+			"reference_no": nil, "erp_doc_no": "PZ 258/12/2026", "production_order_no": nil,
+			"item_code": "KCAH", "item_name": "Surowiec K", "material_group": "Surowce", "item_type": "Towar", "unit": "kg",
+			"batch_id": float64(11200), "lot_number": "2AX2604018", "expiry_date": "2028-05-18T00:00:00Z", "qty": "175",
+			"from_warehouse_code": nil, "from_warehouse_name": nil, "from_location": nil, "from_qc_status": nil,
+			"to_warehouse_code": "MP", "to_warehouse_name": "Magazyn Przyjęć", "to_location": "BUF-01-BRAMY", "to_qc_status": "receiving",
+			"is_cross_warehouse": false,
+			"contractor_code": "DOST01", "contractor_name": "Dostawca Sp. z o.o.", "contractor_nip": "1234567890",
+		},
+		{
+			"movement_id": float64(1002), "movement_date_utc": "2026-12-30T08:15:00Z",
+			"direction": "transfer", "movement_type": "transfer", "wms_module": "quick_transfers",
+			"document_id": float64(501), "wms_doc_no": "5164/QZZL/WMS/12/2026", "base_doc_no": nil,
+			"reference_no": nil, "erp_doc_no": "MP 5799/12/2026; MW 5799/12/2026", "production_order_no": nil,
+			"item_code": "KCAH", "item_name": "Surowiec K", "material_group": "Surowce", "item_type": "Towar", "unit": "kg",
+			"batch_id": float64(11200), "lot_number": "2AX2604018", "expiry_date": "2028-05-18T00:00:00Z", "qty": "13.36",
+			"from_warehouse_code": "MKJ", "from_warehouse_name": "Magazyn Kontroli Jakości", "from_location": "KJ-01", "from_qc_status": "pending_qc",
+			"to_warehouse_code": "MGS", "to_warehouse_name": "Magazyn Surowców", "to_location": "Z-01-0-02", "to_qc_status": "released",
+			"is_cross_warehouse": true,
+			"contractor_code": nil, "contractor_name": nil, "contractor_nip": nil,
+		},
+		{
+			"movement_id": float64(1003), "movement_date_utc": "2026-12-29T17:22:52Z",
+			"direction": "out", "movement_type": "production_issue", "wms_module": "picking",
+			"document_id": float64(502), "wms_doc_no": "419/MES/12/2026", "base_doc_no": nil,
+			"reference_no": nil, "erp_doc_no": "RW 970/12/2026", "production_order_no": "417/26/ZP",
+			"item_code": "VER", "item_name": "Verisol", "material_group": nil, "item_type": "Towar", "unit": "kg",
+			"batch_id": float64(13183), "lot_number": "8626168", "expiry_date": nil, "qty": "38.07",
+			"from_warehouse_code": "MGP", "from_warehouse_name": "Magazyn Produkcji", "from_location": "Maszyna-1", "from_qc_status": "released",
+			"to_warehouse_code": nil, "to_warehouse_name": nil, "to_location": nil, "to_qc_status": nil,
+			"is_cross_warehouse": false,
+			"contractor_code": nil, "contractor_name": nil, "contractor_nip": nil,
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unexpected WMS movements mapping: %s", payload)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }

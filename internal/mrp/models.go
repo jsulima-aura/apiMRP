@@ -218,6 +218,47 @@ type WMSLot struct {
 	HasBlockedLoc bool            `json:"has_blocked_location"`
 }
 
+type WMSMovementsFilter struct {
+	From           *time.Time
+	ToExclusive    *time.Time
+	IncludeStaging bool
+}
+
+type WMSMovement struct {
+	MovementID        int64           `json:"movement_id"`
+	MovementDateUTC   time.Time       `json:"movement_date_utc"`
+	Direction         string          `json:"direction"`
+	MovementType      string          `json:"movement_type"`
+	WMSModule         string          `json:"wms_module"`
+	DocumentID        int64           `json:"document_id"`
+	WMSDocNo          string          `json:"wms_doc_no"`
+	BaseDocNo         *string         `json:"base_doc_no"`
+	ReferenceNo       *string         `json:"reference_no"`
+	ERPDocNo          *string         `json:"erp_doc_no"`
+	ProductionOrderNo *string         `json:"production_order_no"`
+	ItemCode          string          `json:"item_code"`
+	ItemName          string          `json:"item_name"`
+	MaterialGroup     *string         `json:"material_group"`
+	ItemType          *string         `json:"item_type"`
+	Unit              string          `json:"unit"`
+	BatchID           int64           `json:"batch_id"`
+	LotNumber         *string         `json:"lot_number"`
+	ExpiryDate        *time.Time      `json:"expiry_date"`
+	Qty               decimal.Decimal `json:"qty"`
+	FromWarehouseCode *string         `json:"from_warehouse_code"`
+	FromWarehouseName *string         `json:"from_warehouse_name"`
+	FromLocation      *string         `json:"from_location"`
+	FromQCStatus      *string         `json:"from_qc_status"`
+	ToWarehouseCode   *string         `json:"to_warehouse_code"`
+	ToWarehouseName   *string         `json:"to_warehouse_name"`
+	ToLocation        *string         `json:"to_location"`
+	ToQCStatus        *string         `json:"to_qc_status"`
+	IsCrossWarehouse  bool            `json:"is_cross_warehouse"`
+	ContractorCode    *string         `json:"contractor_code"`
+	ContractorName    *string         `json:"contractor_name"`
+	ContractorNIP     *string         `json:"contractor_nip"`
+}
+
 type Item struct {
 	ItemCode                string              `json:"item_code"`
 	ItemName                string              `json:"item_name"`

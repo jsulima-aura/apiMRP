@@ -1,6 +1,6 @@
 # Import ERP w aplikacji MRP — kontrakt API v1
 
-Cel: zaimplementować w MRP ręczny i cykliczny odczyt dwunastu zbiorów z InsERT nexo
+Cel: zaimplementować w MRP ręczny i cykliczny odczyt trzynastu zbiorów z InsERT nexo
 i Asiston. API jest bezstanowe i tylko do odczytu. Nie zapisuje danych do MRP,
 nie uruchamia harmonogramu i nie wymaga od klienta dostępu do MSSQL.
 
@@ -28,6 +28,7 @@ Accept: application/json
 | `/api/v1/nexo/purchase-orders/corrections` | `nexo` | Granularne pozycje korekt KPZ i KFZ z powiązaniami do ZD, PZ i FZ |
 | `/api/v1/nexo/suppliers` | `nexo` | Dostawca z kontaktami, adresem i segmentacją |
 | `/api/v1/wms/lots` | `wms` | Otwarty stan partii magazynowej w Asiston WMS (`qty > 0`) per `(item_code, warehouse_code, batch_id)` do kontroli rozjazdów WMS ↔ ERP |
+| `/api/v1/wms/movements` | `wms` | Zakończony ruch magazynowy partii w Asiston WMS (przyjęcia, wydania, przesunięcia, produkcja, zwroty); opcjonalne `?from=YYYY-MM-DD&to=YYYY-MM-DD&include_staging=true\|false` |
 | `/api/v1/bom` | `wms` | Składnik nieusuniętej receptury; `?default=true` ogranicza wynik do domyślnych |
 | `/api/v1/production-orders/statuses` | `wms` | Nagłówek nieusuniętego zlecenia, również zakończonego |
 | `/api/v1/production-orders/traceability` | `wms` | Zużycie partii surowców/półproduktów (`input`) oraz wyprodukowane partie wyjść (`output`) w operacjach ZLP do traceability |
@@ -286,6 +287,80 @@ i wykrywać rozjazdy WMS ↔ ERP po kluczu `(item_code, warehouse_code, lot_numb
   i spacją (np. `"A00-01-0-01, C01-00-2-01"`, lub `null` przy braku kodów), a
   `has_blocked_location` wynosi `true`, gdy co najmniej jedna z tych lokalizacji ma flagę
   blokady (`IsBlocked` lub `IsBlockedByInventory`).
+
+## 1d. Ruchy magazynowe WMS — `/api/v1/wms/movements`
+
+Pełna historia zakończonych ruchów magazynowych partii z Asiston WMS
+(`documents_packed_positions` dla dokumentów o statusie `end`), posortowana malejąco po
+`(movement_date_utc, movement_id)`. Kluczem unikalnym wiersza jest `movement_id`
+(`documents_packed_positions.Id`).
+
+```ts
+interface WMSMovement {
+  movement_id: Int64
+  movement_date_utc: Timestamp
+  direction: "in" | "out" | "transfer"
+  movement_type:
+    | "receipt"
+    | "direct_receipt"
+    | "internal_receipt"
+    | "return"
+    | "issue"
+    | "direct_issue"
+    | "internal_issue"
+    | "production_issue"
+    | "production_receipt"
+    | "transfer"
+    | "transfer_order"
+    | "staging_collect"
+    | "staging_putaway"
+    | string
+  wms_module: string
+  document_id: Int64
+  wms_doc_no: string
+  base_doc_no: string | null
+  reference_no: string | null
+  erp_doc_no: string | null
+  production_order_no: string | null
+  item_code: string
+  item_name: string
+  material_group: string | null
+  item_type: string | null
+  unit: string
+  batch_id: Int64
+  lot_number: string | null
+  expiry_date: CalendarDate | null
+  qty: Decimal
+  from_warehouse_code: string | null
+  from_warehouse_name: string | null
+  from_location: string | null
+  from_qc_status: "released" | "pending_qc" | "quarantine" | "rejected" | "receiving" | "lab" | "retention" | null
+  to_warehouse_code: string | null
+  to_warehouse_name: string | null
+  to_location: string | null
+  to_qc_status: "released" | "pending_qc" | "quarantine" | "rejected" | "receiving" | "lab" | "retention" | null
+  is_cross_warehouse: boolean
+  contractor_code: string | null
+  contractor_name: string | null
+  contractor_nip: string | null
+}
+```
+
+Opcjonalne parametry zapytania (wszystkie można łączyć; przy ich braku zwracany jest cały zbiór):
+- `from=YYYY-MM-DD` — dolna granica daty ruchu w UTC (włącznie: `movement_date_utc >= YYYY-MM-DDT00:00:00Z`),
+- `to=YYYY-MM-DD` — górna granica daty ruchu w UTC (włącznie: cały dzień `YYYY-MM-DD`),
+- `include_staging=true|false` — domyślnie `false`; pomija pośrednie kroki kompletacji przez mobilny
+  koszyk operatora (`collecting` → `staging_collect`, `internal_transfer` → `staging_putaway`),
+  które poprzedzają finalne wydanie `packing` (`issue`). Ustawienie `include_staging=true` dołącza również te kroki.
+- Niepoprawny format daty, `to < from`, powtórzony parametr lub wartość spoza `true|false` zwraca HTTP `400 {"error":"invalid_parameter"}`.
+
+Znaczenie pól i powiązania w traceability:
+- `direction` i `movement_type`:
+  - `in`: `receipt` (przyjęcie zewnętrzne `ZD → PZ`, dostawca w `contractor_*`), `direct_receipt` (`PWW → PW`), `internal_receipt` (`INT_R`, m.in. inwentaryzacje `INV` w `reference_no`), `return` (zwrot `ZW`, klient w `contractor_*`), `production_receipt` (przyjęcie z produkcji MES `PW`),
+  - `out`: `issue` (wysyłka `W_P`, bazowe `ZK` w `base_doc_no`, `WZ`/`FS`/`PA` w `erp_doc_no`, klient w `contractor_*`), `direct_issue` (`RWW → RW`/`WZ`), `internal_issue` (`INT_I`), `production_issue` (wydanie na produkcję MES `RW`),
+  - `transfer`: `transfer` (`QZZL`), `transfer_order` (`ZZL`) — z `is_cross_warehouse: true`, gdy zmienia się magazyn (np. zwolnienie QC `MP → MKJ → MGS`, transfer na produkcję `MGS → MGP`, przekazanie wyrobów `MGP → MWG`/`ECOM`, wraz z `MW`/`MP` w `erp_doc_no`), oraz `staging_collect` / `staging_putaway` przy `?include_staging=true`.
+- `production_order_no` wskazuje numer zlecenia produkcyjnego dla ruchów MES (`production_issue`, `production_receipt`) i pozwala łączyć je z `/api/v1/production-orders/traceability`.
+- `from_qc_status` i `to_qc_status` wyznaczane są z kodów magazynów według tego samego mapowania co w `/api/v1/wms/lots` (`null`, gdy brak magazynu po danej stronie ruchu).
 
 ## 2. Zamówienia do dostawców — `/api/v1/nexo/purchase-orders`
 
@@ -813,7 +888,7 @@ inny format, np. HTML. Sprawdź status i typ odpowiedzi przed parsowaniem.
 
 | HTTP | `error` | Reakcja klienta |
 |---|---|---|
-| 400 | `invalid_parameter` | Podaj `default` tylko raz jako `true` lub `false`, albo pomiń parametr. |
+| 400 | `invalid_parameter` | Sprawdź parametry zapytania: dla `/api/v1/bom` podaj `default` raz jako `true`/`false`; dla `/api/v1/wms/movements` podaj `from`/`to` w formacie `YYYY-MM-DD` (`from <= to`) oraz `include_staging` jako `true`/`false`. |
 | 401 | `unauthorized` | Sprawdź sekret i nagłówek Bearer. Nie ponawiaj automatycznie. |
 | 404 / 405 | `not_found` / `method_not_allowed` | Sprawdź trasę i metodę GET. |
 | 500 | `internal_error` | Zgłoś błąd odpowiedzi API. |

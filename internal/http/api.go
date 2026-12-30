@@ -20,6 +20,7 @@ type Repository interface {
 	Suppliers(context.Context) ([]mrp.Supplier, error)
 	Stock(context.Context) ([]mrp.Stock, error)
 	WMSLots(context.Context) ([]mrp.WMSLot, error)
+	WMSMovements(context.Context, mrp.WMSMovementsFilter) ([]mrp.WMSMovement, error)
 	Items(context.Context) ([]mrp.Item, error)
 	ItemUnits(context.Context) ([]mrp.ItemUnit, error)
 	Lots(context.Context) ([]mrp.Lot, error)
@@ -37,6 +38,7 @@ func New(repo Repository, token string, timeout time.Duration) http.Handler {
 	api.HandleFunc("GET /api/v1/nexo/suppliers", fetch("nexo", timeout, repo.Suppliers))
 	api.HandleFunc("GET /api/v1/wms/stock", fetch("wms", timeout, repo.Stock))
 	api.HandleFunc("GET /api/v1/wms/lots", fetch("wms", timeout, repo.WMSLots))
+	api.HandleFunc("GET /api/v1/wms/movements", wmsMovementsHandler(repo, timeout))
 	api.HandleFunc("GET /api/v1/nexo/items", fetch("nexo", timeout, repo.Items))
 	api.HandleFunc("GET /api/v1/nexo/items/units", fetch("nexo", timeout, repo.ItemUnits))
 	api.HandleFunc("GET /api/v1/nexo/lots", fetch("nexo", timeout, repo.Lots))
@@ -84,6 +86,65 @@ func bomHandler(repo Repository, timeout time.Duration) http.HandlerFunc {
 		default:
 			writeError(w, http.StatusBadRequest, "invalid_parameter")
 		}
+	}
+}
+
+func wmsMovementsHandler(repo Repository, timeout time.Duration) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		var filter mrp.WMSMovementsFilter
+
+		if values, present := q["include_staging"]; present {
+			switch {
+			case len(values) == 1 && values[0] == "false":
+			case len(values) == 1 && values[0] == "true":
+				filter.IncludeStaging = true
+			default:
+				writeError(w, http.StatusBadRequest, "invalid_parameter")
+				return
+			}
+		}
+
+		var fromDate, toDate *time.Time
+		if values, present := q["from"]; present {
+			if len(values) != 1 {
+				writeError(w, http.StatusBadRequest, "invalid_parameter")
+				return
+			}
+			parsed, err := time.Parse("2006-01-02", values[0])
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "invalid_parameter")
+				return
+			}
+			t := parsed.UTC()
+			fromDate = &t
+			filter.From = &t
+		}
+
+		if values, present := q["to"]; present {
+			if len(values) != 1 {
+				writeError(w, http.StatusBadRequest, "invalid_parameter")
+				return
+			}
+			parsed, err := time.Parse("2006-01-02", values[0])
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "invalid_parameter")
+				return
+			}
+			t := parsed.UTC()
+			toDate = &t
+			excl := t.AddDate(0, 0, 1)
+			filter.ToExclusive = &excl
+		}
+
+		if fromDate != nil && toDate != nil && toDate.Before(*fromDate) {
+			writeError(w, http.StatusBadRequest, "invalid_parameter")
+			return
+		}
+
+		fetch("wms", timeout, func(ctx context.Context) ([]mrp.WMSMovement, error) {
+			return repo.WMSMovements(ctx, filter)
+		})(w, r)
 	}
 }
 
