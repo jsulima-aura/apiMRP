@@ -271,8 +271,9 @@ symetrycznie do `/api/v1/nexo/lots` — dzięki czemu MRP może bezpośrednio po
 i wykrywać rozjazdy WMS ↔ ERP po kluczu `(item_code, warehouse_code, lot_number)`.
 
 - `batch_id` to wewnętrzne ID partii w Asiston (`warehouse_batches.Id`, niezależne od
-  `lot_id` z nexo). Partia techniczna oznaczająca brak partii (`IsMainWhenNoRecord = 1`)
-  jest zwracana z `lot_number: null` oraz `expiry_date: null`.
+  `lot_id` z nexo). `lot_number` zwraca rzeczywisty numer partii z `warehouse_batches.Number`
+  (po przycięciu spacji; w tym partie domyślne takie jak `GUSVNMW`, które w ten sam sposób
+  występują w Informatorze WMS i w nexo; `null` wyłącznie gdy numer jest pusty).
 - `unit` to jednostka podstawowa produktu w Asiston (`products_measure_units.IsBase = 1`).
 - `qc_status` jest wyznaczany z `warehouse_code` według identycznego mapowania jak
   w `/api/v1/nexo/lots`.

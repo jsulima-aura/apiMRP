@@ -57,8 +57,8 @@ SELECT
     u.MeasureUnit AS unit,
     w.Symbol AS warehouse_code,
     w.Name AS warehouse_name,
-    CASE WHEN wb.IsMainWhenNoRecord = 1 THEN NULL ELSE NULLIF(LTRIM(RTRIM(wb.Number)), N'') END AS lot_number,
-    CASE WHEN wb.IsMainWhenNoRecord = 1 THEN NULL ELSE CAST(wb.ExpirationDateUtc AS date) END AS expiry_date,
+    NULLIF(LTRIM(RTRIM(wb.Number)), N'') AS lot_number,
+    CAST(wb.ExpirationDateUtc AS date) AS expiry_date,
     CASE w.Symbol
         WHEN N'MKJ' THEN N'pending_qc'
         WHEN N'KWR' THEN N'quarantine'
@@ -88,6 +88,6 @@ LEFT JOIN lot_locations ll
 ORDER BY
     p.Symbol,
     w.Symbol,
-    CASE WHEN wb.IsMainWhenNoRecord = 1 OR wb.ExpirationDateUtc IS NULL THEN 1 ELSE 0 END,
+    CASE WHEN wb.ExpirationDateUtc IS NULL THEN 1 ELSE 0 END,
     wb.ExpirationDateUtc,
     lb.BatchId;
