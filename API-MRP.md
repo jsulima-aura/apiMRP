@@ -1,6 +1,6 @@
 # Import ERP w aplikacji MRP — kontrakt API v1
 
-Cel: zaimplementować w MRP ręczny i cykliczny odczyt dziesięciu zbiorów z InsERT nexo
+Cel: zaimplementować w MRP ręczny i cykliczny odczyt jedenastu zbiorów z InsERT nexo
 i Asiston. API jest bezstanowe i tylko do odczytu. Nie zapisuje danych do MRP,
 nie uruchamia harmonogramu i nie wymaga od klienta dostępu do MSSQL.
 
@@ -27,14 +27,15 @@ Accept: application/json
 | `/api/v1/nexo/purchase-orders/realizations` | `nexo` | Granularne powiązanie pozycji ZD → PZ (→ KPZ) → FZ z podsumowaniem korekt KPZ i KFZ |
 | `/api/v1/nexo/purchase-orders/corrections` | `nexo` | Granularne pozycje korekt KPZ i KFZ z powiązaniami do ZD, PZ i FZ |
 | `/api/v1/nexo/suppliers` | `nexo` | Dostawca z kontaktami, adresem i segmentacją |
+| `/api/v1/wms/lots` | `wms` | Otwarty stan partii magazynowej w Asiston WMS (`qty > 0`) per `(item_code, warehouse_code, batch_id)` do kontroli rozjazdów WMS ↔ ERP |
 | `/api/v1/bom` | `wms` | Składnik nieusuniętej receptury; `?default=true` ogranicza wynik do domyślnych |
 | `/api/v1/production-orders/statuses` | `wms` | Nagłówek nieusuniętego zlecenia, również zakończonego |
 | `/api/v1/production-orders` | `wms` | Zapotrzebowanie materiałowe otwartej pozycji planu lub zlecenia produkcyjnego |
 
 `GET /health` bez tokenu zwraca `200 {"status":"ok"}`. Sprawdza proces, nie bazy ani autoryzację.
 **Pomiń `/api/v1/wms/stock`**: to niegotowa trasa zwracająca pustą tablicę.
-Źródłem stanów i partii magazynowych są trasy nexo (`/api/v1/nexo/items` i `/api/v1/nexo/lots`),
-których magazyny odpowiadają 1:1 magazynom Asiston WMS.
+Źródłem stanów i partii magazynowych z ERP są trasy nexo (`/api/v1/nexo/items` i `/api/v1/nexo/lots`),
+a z Asiston WMS — trasa `/api/v1/wms/lots` (magazyny obu systemów odpowiadają sobie 1:1 po `warehouse_code`).
 
 ## Odpowiedź i typy
 
@@ -237,6 +238,52 @@ Pola kosztowe pochodzą z powiązanego z partią przyjęcia (`Partie.Przyjecie_I
 - `cost_corrected` wynosi `true`, gdy pierwotny koszt przyjęcia został zaktualizowany
   późniejszym dokumentem (`FZ`, `KPZ` lub `KFZ`), a `cost_doc_no` zawiera numer tego
   ostatniego dokumentu korygującego koszt (`null`, gdy obowiązuje koszt pierwotny).
+
+## 1c. Partie i stany magazynowe WMS — `/api/v1/wms/lots`
+
+```ts
+interface WMSLot {
+  batch_id: Int64
+  item_code: string
+  item_name: string
+  material_group: string | null
+  item_type: string | null
+  unit: string | null
+  warehouse_code: string
+  warehouse_name: string
+  lot_number: string | null
+  expiry_date: CalendarDate | null
+  qc_status: "released" | "pending_qc" | "quarantine" | "rejected" | "receiving" | "lab" | "retention"
+  qty: Decimal
+  reserved_qty: Decimal
+  available_qty: Decimal
+  location_count: Int64
+  locations: string | null
+  has_blocked_location: boolean
+}
+```
+
+Wyłącznie dodatnie stany (`qty > 0`) nieusuniętych kartotek (`products_products.IsDeleted = 0`)
+w przypisanych magazynach Asiston WMS (`products_localizations` z wykluczeniem stref
+wyłączonych `warehouse_zones.IsExcluded = 1`, m.in. mobilnych lokalizacji użytkowników bez
+magazynu). Wiersze są zagregowane do poziomu `(item_code, warehouse_code, batch_id)` —
+symetrycznie do `/api/v1/nexo/lots` — dzięki czemu MRP może bezpośrednio porównywać stany
+i wykrywać rozjazdy WMS ↔ ERP po kluczu `(item_code, warehouse_code, lot_number)`.
+
+- `batch_id` to wewnętrzne ID partii w Asiston (`warehouse_batches.Id`, niezależne od
+  `lot_id` z nexo). Partia techniczna oznaczająca brak partii (`IsMainWhenNoRecord = 1`)
+  jest zwracana z `lot_number: null` oraz `expiry_date: null`.
+- `unit` to jednostka podstawowa produktu w Asiston (`products_measure_units.IsBase = 1`).
+- `qc_status` jest wyznaczany z `warehouse_code` według identycznego mapowania jak
+  w `/api/v1/nexo/lots`.
+- `qty` to suma stanu fizycznego partii ze wszystkich lokalizacji w danym magazynie,
+  `reserved_qty` to suma rezerwacji (`products_localizations_reservations`), a
+  `available_qty` to ilość dostępna po odjęciu rezerwacji (nie mniejsza niż `"0"`).
+- `location_count` oznacza liczbę różnych lokalizacji magazynowych z tą partią,
+  `locations` zawiera posortowaną listę kodów lokalizacji rozdzieloną przecinkiem
+  i spacją (np. `"A00-01-0-01, C01-00-2-01"`, lub `null` przy braku kodów), a
+  `has_blocked_location` wynosi `true`, gdy co najmniej jedna z tych lokalizacji ma flagę
+  blokady (`IsBlocked` lub `IsBlockedByInventory`).
 
 ## 2. Zamówienia do dostawców — `/api/v1/nexo/purchase-orders`
 

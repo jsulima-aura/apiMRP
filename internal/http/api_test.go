@@ -40,6 +40,25 @@ func (mockRepo) Stock(context.Context) ([]mrp.Stock, error) {
 	return []mrp.Stock{{ItemCode: "A", Qty: decimal.New(12345, -3)}}, nil
 }
 
+func (mockRepo) WMSLots(context.Context) ([]mrp.WMSLot, error) {
+	lot := "LOT-01"
+	locs := "A00-01-0-01"
+	return []mrp.WMSLot{{
+		BatchID:       10,
+		ItemCode:      "MAT-01",
+		ItemName:      "Surowiec A",
+		WarehouseCode: "MGS",
+		WarehouseName: "Magazyn Surowców",
+		LotNumber:     &lot,
+		QCStatus:      "released",
+		Qty:           decimal.New(255, -1),
+		ReservedQty:   decimal.New(5, -1),
+		AvailableQty:  decimal.New(25, 0),
+		LocationCount: 1,
+		Locations:     &locs,
+	}}, nil
+}
+
 func (mockRepo) Items(context.Context) ([]mrp.Item, error) {
 	return []mrp.Item{{ItemCode: "NEXO-1"}}, nil
 }
@@ -95,6 +114,7 @@ func TestHealthAndAuth(t *testing.T) {
 		"/api/v1/production-orders/statuses": "wms",
 		"/api/v1/nexo/suppliers":             "nexo",
 		"/api/v1/wms/stock":                  "wms",
+		"/api/v1/wms/lots":                   "wms",
 		"/api/v1/nexo/items":                        "nexo",
 		"/api/v1/nexo/items/units":                  "nexo",
 		"/api/v1/nexo/lots":                         "nexo",
@@ -138,6 +158,9 @@ func TestHealthAndAuth(t *testing.T) {
 			}
 			if path == "/api/v1/wms/stock" && (*result.Count != 1 || result.Data[0]["qty"] != "12.345") {
 				t.Fatalf("invalid stock: %s", w.Body)
+			}
+			if path == "/api/v1/wms/lots" && (*result.Count != 1 || result.Data[0]["item_code"] != "MAT-01" || result.Data[0]["lot_number"] != "LOT-01" || result.Data[0]["qty"] != "25.5" || result.Data[0]["qc_status"] != "released") {
+				t.Fatalf("invalid wms lots: %s", w.Body)
 			}
 		})
 	}

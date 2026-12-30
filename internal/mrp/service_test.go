@@ -546,3 +546,61 @@ func TestItemUnits(t *testing.T) {
 		t.Fatalf("unexpected item units mapping: %s", payload)
 	}
 }
+
+func TestWMSLotsMapping(t *testing.T) {
+	wms, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wms.Close()
+	exp := time.Date(2028, 12, 8, 0, 0, 0, 0, time.UTC)
+	columns := []string{
+		"batch_id", "item_code", "item_name", "material_group", "item_type", "unit",
+		"warehouse_code", "warehouse_name", "lot_number", "expiry_date", "qc_status",
+		"qty", "reserved_qty", "available_qty",
+		"location_count", "locations", "has_blocked_location",
+	}
+	rows := sqlmock.NewRows(columns).
+		AddRow(101, "MAT-01", "Surowiec A", "Surowce", "Towar", "kg",
+			"MGS", "Magazyn Surowców", "LOT-2026-01", exp, "released",
+			[]byte("125.50000"), []byte("25.50000"), []byte("100.00000"),
+			2, "A00-01-0-01, C01-00-2-01", false).
+		AddRow(1, "MAT-02", "Opakowanie B", nil, nil, "szt",
+			"MKJ", "Magazyn Kontroli Jakości", nil, nil, "pending_qc",
+			"10", "15", "0",
+			1, nil, true)
+	mock.ExpectQuery(`FROM products_localizations pl`).WillReturnRows(rows)
+	lots, err := (Service{WMS: wms}).WMSLots(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(lots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []map[string]any
+	if err := json.Unmarshal(payload, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{
+		{
+			"batch_id": float64(101), "item_code": "MAT-01", "item_name": "Surowiec A",
+			"material_group": "Surowce", "item_type": "Towar", "unit": "kg",
+			"warehouse_code": "MGS", "warehouse_name": "Magazyn Surowców",
+			"lot_number": "LOT-2026-01", "expiry_date": "2028-12-08T00:00:00Z", "qc_status": "released",
+			"qty": "125.5", "reserved_qty": "25.5", "available_qty": "100",
+			"location_count": float64(2), "locations": "A00-01-0-01, C01-00-2-01", "has_blocked_location": false,
+		},
+		{
+			"batch_id": float64(1), "item_code": "MAT-02", "item_name": "Opakowanie B",
+			"material_group": nil, "item_type": nil, "unit": "szt",
+			"warehouse_code": "MKJ", "warehouse_name": "Magazyn Kontroli Jakości",
+			"lot_number": nil, "expiry_date": nil, "qc_status": "pending_qc",
+			"qty": "10", "reserved_qty": "15", "available_qty": "0",
+			"location_count": float64(1), "locations": nil, "has_blocked_location": true,
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unexpected WMS lots mapping: %s", payload)
+	}
+}

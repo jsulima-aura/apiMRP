@@ -145,6 +145,26 @@ type Stock struct {
 	MaxQty   decimal.NullDecimal `json:"max_qty"`
 }
 
+type WMSLot struct {
+	BatchID       int64           `json:"batch_id"`
+	ItemCode      string          `json:"item_code"`
+	ItemName      string          `json:"item_name"`
+	MaterialGroup *string         `json:"material_group"`
+	ItemType      *string         `json:"item_type"`
+	Unit          *string         `json:"unit"`
+	WarehouseCode string          `json:"warehouse_code"`
+	WarehouseName string          `json:"warehouse_name"`
+	LotNumber     *string         `json:"lot_number"`
+	ExpiryDate    *time.Time      `json:"expiry_date"`
+	QCStatus      string          `json:"qc_status"`
+	Qty           decimal.Decimal `json:"qty"`
+	ReservedQty   decimal.Decimal `json:"reserved_qty"`
+	AvailableQty  decimal.Decimal `json:"available_qty"`
+	LocationCount int64           `json:"location_count"`
+	Locations     *string         `json:"locations"`
+	HasBlockedLoc bool            `json:"has_blocked_location"`
+}
+
 type Item struct {
 	ItemCode                string              `json:"item_code"`
 	ItemName                string              `json:"item_name"`

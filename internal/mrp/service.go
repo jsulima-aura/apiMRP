@@ -21,6 +21,9 @@ var suppliersSQL string
 //go:embed sql/stock.sql
 var stockSQL string
 
+//go:embed sql/wms_lots.sql
+var wmsLotsSQL string
+
 //go:embed sql/items.sql
 var itemsSQL string
 
@@ -90,6 +93,17 @@ func (s Service) Suppliers(ctx context.Context) ([]Supplier, error) {
 func (s Service) Stock(ctx context.Context) ([]Stock, error) {
 	return query(ctx, s.WMS, stockSQL, func(r *sql.Rows, i *Stock) error {
 		return r.Scan(&i.ItemCode, &i.Qty, &i.MinQty, &i.MaxQty)
+	})
+}
+
+func (s Service) WMSLots(ctx context.Context) ([]WMSLot, error) {
+	return query(ctx, s.WMS, wmsLotsSQL, func(r *sql.Rows, l *WMSLot) error {
+		return r.Scan(
+			&l.BatchID, &l.ItemCode, &l.ItemName, &l.MaterialGroup, &l.ItemType, &l.Unit,
+			&l.WarehouseCode, &l.WarehouseName, &l.LotNumber, &l.ExpiryDate, &l.QCStatus,
+			&l.Qty, &l.ReservedQty, &l.AvailableQty,
+			&l.LocationCount, &l.Locations, &l.HasBlockedLoc,
+		)
 	})
 }
 

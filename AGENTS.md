@@ -23,7 +23,7 @@ Każda zmiana w endpointach musi być **kompatybilna wstecznie** i zachowywać p
 
 ## Informacja dla aplikacji klienckiej
 
-Po każdej zakończonej zmianie dołącz w końcowej odpowiedzi krótką sekcję **„Co przekazać aplikacji korzystającej z API”** gotową do przekazania zespołowi/agentowi klienta:
+Po każdej zakończonej zmianie dołącz w końcowej odpowiedzi zwięzłą sekcję **„Co przekazać aplikacji korzystającej z API”** gotową do przekazania zespołowi/agentowi klienta:
 
-- **Gdy zmiana wpływa na API**: wskaż konkretne trasy, parametry zapytań, nowe pola i ich typy, kody błędów lub zmiany zachowania, podaj krótki przykład użycia oraz określ, czy zmiana po stronie klienta jest opcjonalna czy wymagana.
+- **Gdy zmiana wpływa na API**: napisz ogólnie, co zostało dodane lub zmienione, wymień konkretnie co zmieniło się w kontrakcie (nowe/zmienione trasy, parametry, pola i ich typy, kody błędów), wskaż najważniejsze szczegóły użycia i przypadki brzegowe (np. logikę przeliczania, wartości domyślne, obsługę `null`) oraz określ, czy zmiana po stronie klienta jest opcjonalna czy wymagana.
 - **Gdy zmiana jest wyłącznie wewnętrzna** (np. refaktoryzacja, testy, dokumentacja bez wpływu na kontrakt): wprost napisz, że po stronie klienta nie są wymagane żadne zmiany.
