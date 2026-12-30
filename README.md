@@ -7,7 +7,7 @@ Nexo korzysta z docelowych zapytań dla [kartotek](./internal/mrp/sql/items.sql)
 [zamówień do dostawców](./internal/mrp/sql/purchase_orders.sql),
 [realizacji ZD → PZ → FZ](./internal/mrp/sql/purchase_order_realizations.sql)
 i [korekt KPZ/KFZ](./internal/mrp/sql/purchase_order_corrections.sql).
-Asiston udostępnia [BOM](./internal/mrp/sql/bom.sql), [statusy ZLP](./internal/mrp/sql/production_order_statuses.sql) i [otwarte zapotrzebowanie produkcyjne](./internal/mrp/sql/production_orders.sql).
+Asiston udostępnia [BOM](./internal/mrp/sql/bom.sql), [statusy ZLP](./internal/mrp/sql/production_order_statuses.sql), [traceability produkcji](./internal/mrp/sql/production_order_traceability.sql), [otwarte zapotrzebowanie produkcyjne](./internal/mrp/sql/production_orders.sql) i [otwarte partie magazynowe WMS](./internal/mrp/sql/wms_lots.sql).
 Tylko `/api/v1/wms/stock` nadal zwraca zero wierszy po udanym połączeniu z MSSQL.
 Nie uruchamiaj importu stanów WMS przed podmianą tego zapytania.
 
@@ -76,8 +76,10 @@ Wszystkie trasy używają GET. Tylko `/health` nie wymaga nagłówka
 | --- | --- | --- |
 | `/api/v1/bom` | wms | Wszystkie nieusunięte rewizje z liniami BOM lub tylko domyślne (`?default=true`) |
 | `/api/v1/production-orders/statuses` | wms | Statusy wszystkich nieusuniętych zleceń bez rozwijania materiałów |
+| `/api/v1/production-orders/traceability` | wms | Traceability produkcji: zużycie partii surowców/półproduktów (`input`) i wyprodukowane partie (`output`) wraz z dokumentami WMS (`MES`) i ERP (`RW`/`PW`) |
 | `/api/v1/nexo/suppliers` | nexo | Dostawcy z kontaktami, adresem, segmentacją i parametrami dostaw |
 | `/api/v1/production-orders` | wms | Otwarte zapotrzebowanie materiałowe planów i zleceń z datami, statusem, wyrobem gotowym i saldem `remaining_qty` |
+| `/api/v1/wms/lots` | wms | Otwarte partie i stany magazynowe w Asiston WMS z lokalizacjami i `qc_status` |
 | `/api/v1/wms/stock` | wms | Indeksy, stany, minima i maksima (niegotowe — użyj `/api/v1/nexo/items` i `/api/v1/nexo/lots`) |
 | `/api/v1/nexo/items` | nexo | Kartoteki towarowe, zakupowiec, lead time, domyślni dostawcy, ceny i stany według magazynu |
 | `/api/v1/nexo/items/units` | nexo | Jednostki miar przypisane do kartotek i przeliczniki na jednostkę podstawową |
@@ -161,8 +163,10 @@ Invoke-RestMethod "$base/health"
 Invoke-RestMethod "$base/api/v1/bom" -Headers $headers
 Invoke-RestMethod "$base/api/v1/bom?default=true" -Headers $headers
 Invoke-RestMethod "$base/api/v1/production-orders/statuses" -Headers $headers
+Invoke-RestMethod "$base/api/v1/production-orders/traceability" -Headers $headers
 Invoke-RestMethod "$base/api/v1/nexo/suppliers" -Headers $headers
 Invoke-RestMethod "$base/api/v1/production-orders" -Headers $headers
+Invoke-RestMethod "$base/api/v1/wms/lots" -Headers $headers
 Invoke-RestMethod "$base/api/v1/wms/stock" -Headers $headers
 Invoke-RestMethod "$base/api/v1/nexo/items" -Headers $headers
 Invoke-RestMethod "$base/api/v1/nexo/items/units" -Headers $headers

@@ -78,6 +78,59 @@ type ProductionOrderStatus struct {
 	UpdatedAtUTC     time.Time           `json:"updated_at_utc"`
 }
 
+type ProductionOrderTraceability struct {
+	OrderID            int64               `json:"order_id"`
+	OrderPublicID      string              `json:"order_public_id"`
+	OrderNo            string              `json:"order_no"`
+	PlanNo             *string             `json:"plan_no"`
+	OrderType          *string             `json:"order_type"`
+	OrderStatus        string              `json:"order_status"`
+	OrderStartDate     *time.Time          `json:"order_start_date"`
+	OrderEndDate       *time.Time          `json:"order_end_date"`
+	FinalProductCode   *string             `json:"final_product_code"`
+	FinalProductName   *string             `json:"final_product_name"`
+	FinalProductQty    decimal.NullDecimal `json:"final_product_qty"`
+	FinalProductUnit   *string             `json:"final_product_unit"`
+	FinalBatchID       *int64              `json:"final_batch_id"`
+	FinalBatchNo       *string             `json:"final_batch_no"`
+	OrderOperationID   int64               `json:"order_operation_id"`
+	OperationSequence  string              `json:"operation_sequence"`
+	OperationCode      string              `json:"operation_code"`
+	OperationName      string              `json:"operation_name"`
+	OperationStatus    string              `json:"operation_status"`
+	OperationStartDate *time.Time          `json:"operation_start_date"`
+	OperationEndDate   *time.Time          `json:"operation_end_date"`
+	TransactionID      int64               `json:"transaction_id"`
+	TransactionDateUTC time.Time           `json:"transaction_date_utc"`
+	Direction          string              `json:"direction"`
+	MovementType       string              `json:"movement_type"`
+	IsFinalProduct     bool                `json:"is_final_product"`
+	BOMID              *int64              `json:"bom_id"`
+	OutputBOMID        *int64              `json:"output_bom_id"`
+	PlannedQty         decimal.NullDecimal `json:"planned_qty"`
+	ItemCode           string              `json:"item_code"`
+	ItemName           string              `json:"item_name"`
+	MaterialGroup      *string             `json:"material_group"`
+	ItemType           *string             `json:"item_type"`
+	Unit               string              `json:"unit"`
+	BatchID            *int64              `json:"batch_id"`
+	LotNumber          *string             `json:"lot_number"`
+	ExpiryDate         *time.Time          `json:"expiry_date"`
+	Qty                decimal.Decimal     `json:"qty"`
+	WarehouseCode      *string             `json:"warehouse_code"`
+	WarehouseName      *string             `json:"warehouse_name"`
+	SettlementSequence *int64              `json:"settlement_sequence"`
+	IsSettled          bool                `json:"is_settled"`
+	WithoutDocument    bool                `json:"without_document"`
+	WMSDocNo           *string             `json:"wms_doc_no"`
+	ERPDocNo           *string             `json:"erp_doc_no"`
+	OutputItemCode     *string             `json:"output_item_code"`
+	OutputItemName     *string             `json:"output_item_name"`
+	OutputBatchID      *int64              `json:"output_batch_id"`
+	OutputLotNumber    *string             `json:"output_lot_number"`
+	OutputExpiryDate   *time.Time          `json:"output_expiry_date"`
+}
+
 type Supplier struct {
 	SupplierID         int64               `json:"supplier_id"`
 	ShortName          string              `json:"short_name"`

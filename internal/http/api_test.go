@@ -32,6 +32,43 @@ func (mockRepo) ProductionOrderStatuses(context.Context) ([]mrp.ProductionOrderS
 	return nil, nil
 }
 
+func (mockRepo) ProductionOrderTraceability(context.Context) ([]mrp.ProductionOrderTraceability, error) {
+	batchID := int64(13183)
+	lot := "8626168"
+	outCode := "COLSKP"
+	outLot := "COLSKP/29122026445"
+	fgCode := "COLSK"
+	fgBatch := "COLSK/29122026543"
+	erpDoc := "RW 970/12/2026"
+	return []mrp.ProductionOrderTraceability{{
+		OrderID:            724,
+		OrderPublicID:      "730ef253-8ce8-42df-b477-1af690bfb68a",
+		OrderNo:            "417/26/ZP",
+		OrderStatus:        "finished",
+		FinalProductCode:   &fgCode,
+		FinalBatchNo:       &fgBatch,
+		OrderOperationID:   1794,
+		OperationSequence:  "0010",
+		OperationCode:      "M",
+		OperationName:      "Przygotowanie mieszaniny/roztworu",
+		OperationStatus:    "finished",
+		TransactionID:      17839,
+		TransactionDateUTC: time.Date(2026, 12, 29, 17, 22, 52, 0, time.UTC),
+		Direction:          "input",
+		MovementType:       "material",
+		ItemCode:           "VER",
+		ItemName:           "Verisol",
+		Unit:               "kg",
+		BatchID:            &batchID,
+		LotNumber:          &lot,
+		Qty:                decimal.New(3807, -2),
+		IsSettled:          true,
+		ERPDocNo:           &erpDoc,
+		OutputItemCode:     &outCode,
+		OutputLotNumber:    &outLot,
+	}}, nil
+}
+
 func (mockRepo) Suppliers(context.Context) ([]mrp.Supplier, error) {
 	return nil, nil
 }
@@ -109,10 +146,11 @@ func TestHealthAndAuth(t *testing.T) {
 		t.Fatalf("health: %d %s", w.Code, w.Body)
 	}
 	for path, source := range map[string]string{
-		"/api/v1/bom":                        "wms",
-		"/api/v1/production-orders":          "wms",
-		"/api/v1/production-orders/statuses": "wms",
-		"/api/v1/nexo/suppliers":             "nexo",
+		"/api/v1/bom":                             "wms",
+		"/api/v1/production-orders":               "wms",
+		"/api/v1/production-orders/statuses":      "wms",
+		"/api/v1/production-orders/traceability":  "wms",
+		"/api/v1/nexo/suppliers":                  "nexo",
 		"/api/v1/wms/stock":                  "wms",
 		"/api/v1/wms/lots":                   "wms",
 		"/api/v1/nexo/items":                        "nexo",
@@ -161,6 +199,9 @@ func TestHealthAndAuth(t *testing.T) {
 			}
 			if path == "/api/v1/wms/lots" && (*result.Count != 1 || result.Data[0]["item_code"] != "MAT-01" || result.Data[0]["lot_number"] != "LOT-01" || result.Data[0]["qty"] != "25.5" || result.Data[0]["qc_status"] != "released") {
 				t.Fatalf("invalid wms lots: %s", w.Body)
+			}
+			if path == "/api/v1/production-orders/traceability" && (*result.Count != 1 || result.Data[0]["order_no"] != "417/26/ZP" || result.Data[0]["direction"] != "input" || result.Data[0]["movement_type"] != "material" || result.Data[0]["lot_number"] != "8626168" || result.Data[0]["qty"] != "38.07" || result.Data[0]["output_lot_number"] != "COLSKP/29122026445" || result.Data[0]["erp_doc_no"] != "RW 970/12/2026") {
+				t.Fatalf("invalid production order traceability: %s", w.Body)
 			}
 		})
 	}

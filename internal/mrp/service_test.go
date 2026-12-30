@@ -604,3 +604,157 @@ func TestWMSLotsMapping(t *testing.T) {
 		t.Fatalf("unexpected WMS lots mapping: %s", payload)
 	}
 }
+
+func TestProductionOrderTraceabilityMapping(t *testing.T) {
+	wms, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wms.Close()
+	orderStart := time.Date(2026, 12, 29, 11, 44, 53, 0, time.UTC)
+	orderEnd := time.Date(2026, 12, 29, 17, 32, 53, 0, time.UTC)
+	opStart := time.Date(2026, 12, 29, 11, 44, 53, 0, time.UTC)
+	opEnd := time.Date(2026, 12, 29, 17, 23, 20, 0, time.UTC)
+	txDate := time.Date(2026, 12, 29, 17, 22, 52, 0, time.UTC)
+	inExp := time.Date(2031, 5, 18, 0, 0, 0, 0, time.UTC)
+	outExp := time.Date(2028, 12, 29, 0, 0, 0, 0, time.UTC)
+	columns := []string{
+		"order_id", "order_public_id", "order_no", "plan_no", "order_type", "order_status",
+		"order_start_date", "order_end_date",
+		"final_product_code", "final_product_name", "final_product_qty", "final_product_unit",
+		"final_batch_id", "final_batch_no",
+		"order_operation_id", "operation_sequence", "operation_code", "operation_name", "operation_status",
+		"operation_start_date", "operation_end_date",
+		"transaction_id", "transaction_date_utc", "direction", "movement_type", "is_final_product",
+		"bom_id", "output_bom_id", "planned_qty",
+		"item_code", "item_name", "material_group", "item_type", "unit",
+		"batch_id", "lot_number", "expiry_date", "qty",
+		"warehouse_code", "warehouse_name",
+		"settlement_sequence", "is_settled", "without_document", "wms_doc_no", "erp_doc_no",
+		"output_item_code", "output_item_name", "output_batch_id", "output_lot_number", "output_expiry_date",
+	}
+	rows := sqlmock.NewRows(columns).
+		AddRow(
+			724, "730ef253-8ce8-42df-b477-1af690bfb68a", "417/26/ZP", nil, "Produkcja własna", "finished",
+			orderStart, orderEnd,
+			"COLSK", "Colladrop Skin", []byte("300.00000"), "szt",
+			35404, "COLSK/29122026543",
+			1794, "0010", "M", "Przygotowanie mieszaniny", "finished",
+			opStart, opEnd,
+			17839, txDate, "input", "material", false,
+			10368, 10360, []byte("56.83000"),
+			"VER", "Verisol", "Surowce", "Towar", "kg",
+			13183, "8626168", inExp, []byte("38.07000"),
+			"MGP", "Magazyn Produkcji",
+			1, true, false, "419/MES/12/2026", "RW 970/12/2026",
+			"COLSKP", "Colladrop Skin półprodukt", 35425, "COLSKP/29122026445", outExp,
+		).
+		AddRow(
+			724, "730ef253-8ce8-42df-b477-1af690bfb68a", "417/26/ZP", nil, "Produkcja własna", "finished",
+			orderStart, orderEnd,
+			"COLSK", "Colladrop Skin", []byte("300.00000"), "szt",
+			35404, "COLSK/29122026543",
+			1792, "0030", "S", "Saszetkowanie", "finished",
+			opStart, opEnd,
+			17859, txDate, "output", "product", true,
+			10358, nil, []byte("300.00000"),
+			"COLSK", "Colladrop Skin", "Wyroby gotowe", "Towar", "szt",
+			35404, "COLSK/29122026543", outExp, []byte("300.00000"),
+			"MGP", "Magazyn Produkcji",
+			2, true, false, "421/MES/12/2026", "PW 1056/12/2026",
+			nil, nil, nil, nil, nil,
+		).
+		AddRow(
+			713, "11111111-1111-1111-1111-111111111111", "411/26/ZP", "P/12/2026", nil, "inproduction",
+			orderStart, nil,
+			"FG-02", "Wyrób B", nil, nil,
+			nil, nil,
+			1800, "0010", "M", "Mieszanie", "ongoing",
+			opStart, nil,
+			17900, txDate, "input", "semi_finished", false,
+			10400, 10399, nil,
+			"SF-01", "Półprodukt B", nil, nil, "kg",
+			nil, nil, nil, "12.500",
+			"MGP", "Magazyn Produkcji",
+			1, false, false, nil, nil,
+			"FG-02", "Wyrób B", nil, nil, nil,
+		)
+	mock.ExpectQuery(`FROM production_order_operation_transactions AS t`).WillReturnRows(rows)
+	trace, err := (Service{WMS: wms}).ProductionOrderTraceability(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []map[string]any
+	if err := json.Unmarshal(payload, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{
+		{
+			"order_id": float64(724), "order_public_id": "730ef253-8ce8-42df-b477-1af690bfb68a", "order_no": "417/26/ZP",
+			"plan_no": nil, "order_type": "Produkcja własna", "order_status": "finished",
+			"order_start_date": "2026-12-29T11:44:53Z", "order_end_date": "2026-12-29T17:32:53Z",
+			"final_product_code": "COLSK", "final_product_name": "Colladrop Skin", "final_product_qty": "300", "final_product_unit": "szt",
+			"final_batch_id": float64(35404), "final_batch_no": "COLSK/29122026543",
+			"order_operation_id": float64(1794), "operation_sequence": "0010", "operation_code": "M",
+			"operation_name": "Przygotowanie mieszaniny", "operation_status": "finished",
+			"operation_start_date": "2026-12-29T11:44:53Z", "operation_end_date": "2026-12-29T17:23:20Z",
+			"transaction_id": float64(17839), "transaction_date_utc": "2026-12-29T17:22:52Z",
+			"direction": "input", "movement_type": "material", "is_final_product": false,
+			"bom_id": float64(10368), "output_bom_id": float64(10360), "planned_qty": "56.83",
+			"item_code": "VER", "item_name": "Verisol", "material_group": "Surowce", "item_type": "Towar", "unit": "kg",
+			"batch_id": float64(13183), "lot_number": "8626168", "expiry_date": "2031-05-18T00:00:00Z", "qty": "38.07",
+			"warehouse_code": "MGP", "warehouse_name": "Magazyn Produkcji",
+			"settlement_sequence": float64(1), "is_settled": true, "without_document": false,
+			"wms_doc_no": "419/MES/12/2026", "erp_doc_no": "RW 970/12/2026",
+			"output_item_code": "COLSKP", "output_item_name": "Colladrop Skin półprodukt",
+			"output_batch_id": float64(35425), "output_lot_number": "COLSKP/29122026445", "output_expiry_date": "2028-12-29T00:00:00Z",
+		},
+		{
+			"order_id": float64(724), "order_public_id": "730ef253-8ce8-42df-b477-1af690bfb68a", "order_no": "417/26/ZP",
+			"plan_no": nil, "order_type": "Produkcja własna", "order_status": "finished",
+			"order_start_date": "2026-12-29T11:44:53Z", "order_end_date": "2026-12-29T17:32:53Z",
+			"final_product_code": "COLSK", "final_product_name": "Colladrop Skin", "final_product_qty": "300", "final_product_unit": "szt",
+			"final_batch_id": float64(35404), "final_batch_no": "COLSK/29122026543",
+			"order_operation_id": float64(1792), "operation_sequence": "0030", "operation_code": "S",
+			"operation_name": "Saszetkowanie", "operation_status": "finished",
+			"operation_start_date": "2026-12-29T11:44:53Z", "operation_end_date": "2026-12-29T17:23:20Z",
+			"transaction_id": float64(17859), "transaction_date_utc": "2026-12-29T17:22:52Z",
+			"direction": "output", "movement_type": "product", "is_final_product": true,
+			"bom_id": float64(10358), "output_bom_id": nil, "planned_qty": "300",
+			"item_code": "COLSK", "item_name": "Colladrop Skin", "material_group": "Wyroby gotowe", "item_type": "Towar", "unit": "szt",
+			"batch_id": float64(35404), "lot_number": "COLSK/29122026543", "expiry_date": "2028-12-29T00:00:00Z", "qty": "300",
+			"warehouse_code": "MGP", "warehouse_name": "Magazyn Produkcji",
+			"settlement_sequence": float64(2), "is_settled": true, "without_document": false,
+			"wms_doc_no": "421/MES/12/2026", "erp_doc_no": "PW 1056/12/2026",
+			"output_item_code": nil, "output_item_name": nil,
+			"output_batch_id": nil, "output_lot_number": nil, "output_expiry_date": nil,
+		},
+		{
+			"order_id": float64(713), "order_public_id": "11111111-1111-1111-1111-111111111111", "order_no": "411/26/ZP",
+			"plan_no": "P/12/2026", "order_type": nil, "order_status": "inproduction",
+			"order_start_date": "2026-12-29T11:44:53Z", "order_end_date": nil,
+			"final_product_code": "FG-02", "final_product_name": "Wyrób B", "final_product_qty": nil, "final_product_unit": nil,
+			"final_batch_id": nil, "final_batch_no": nil,
+			"order_operation_id": float64(1800), "operation_sequence": "0010", "operation_code": "M",
+			"operation_name": "Mieszanie", "operation_status": "ongoing",
+			"operation_start_date": "2026-12-29T11:44:53Z", "operation_end_date": nil,
+			"transaction_id": float64(17900), "transaction_date_utc": "2026-12-29T17:22:52Z",
+			"direction": "input", "movement_type": "semi_finished", "is_final_product": false,
+			"bom_id": float64(10400), "output_bom_id": float64(10399), "planned_qty": nil,
+			"item_code": "SF-01", "item_name": "Półprodukt B", "material_group": nil, "item_type": nil, "unit": "kg",
+			"batch_id": nil, "lot_number": nil, "expiry_date": nil, "qty": "12.5",
+			"warehouse_code": "MGP", "warehouse_name": "Magazyn Produkcji",
+			"settlement_sequence": float64(1), "is_settled": false, "without_document": false,
+			"wms_doc_no": nil, "erp_doc_no": nil,
+			"output_item_code": "FG-02", "output_item_name": "Wyrób B",
+			"output_batch_id": nil, "output_lot_number": nil, "output_expiry_date": nil,
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unexpected production order traceability mapping: %s", payload)
+	}
+}

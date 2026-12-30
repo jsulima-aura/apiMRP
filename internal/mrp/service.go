@@ -15,6 +15,9 @@ var productionSQL string
 //go:embed sql/production_order_statuses.sql
 var productionStatusesSQL string
 
+//go:embed sql/production_order_traceability.sql
+var productionTraceabilitySQL string
+
 //go:embed sql/suppliers.sql
 var suppliersSQL string
 
@@ -75,6 +78,26 @@ func (s Service) ProductionOrderStatuses(ctx context.Context) ([]ProductionOrder
 			&o.OrderID, &o.OrderPublicID, &o.OrderNo, &o.PlanNo, &o.PlanPublicID, &o.OrderType, &o.Status,
 			&o.PlannedStartDate, &o.PlannedEndDate, &o.DeadlineDate, &o.ActualStartDate, &o.ActualEndDate,
 			&o.ProductCode, &o.ProductName, &o.ProductQty, &o.ProductUnit, &o.BatchNo, &o.UpdatedAtUTC,
+		)
+	})
+}
+
+func (s Service) ProductionOrderTraceability(ctx context.Context) ([]ProductionOrderTraceability, error) {
+	return query(ctx, s.WMS, productionTraceabilitySQL, func(r *sql.Rows, t *ProductionOrderTraceability) error {
+		return r.Scan(
+			&t.OrderID, &t.OrderPublicID, &t.OrderNo, &t.PlanNo, &t.OrderType, &t.OrderStatus,
+			&t.OrderStartDate, &t.OrderEndDate,
+			&t.FinalProductCode, &t.FinalProductName, &t.FinalProductQty, &t.FinalProductUnit,
+			&t.FinalBatchID, &t.FinalBatchNo,
+			&t.OrderOperationID, &t.OperationSequence, &t.OperationCode, &t.OperationName, &t.OperationStatus,
+			&t.OperationStartDate, &t.OperationEndDate,
+			&t.TransactionID, &t.TransactionDateUTC, &t.Direction, &t.MovementType, &t.IsFinalProduct,
+			&t.BOMID, &t.OutputBOMID, &t.PlannedQty,
+			&t.ItemCode, &t.ItemName, &t.MaterialGroup, &t.ItemType, &t.Unit,
+			&t.BatchID, &t.LotNumber, &t.ExpiryDate, &t.Qty,
+			&t.WarehouseCode, &t.WarehouseName,
+			&t.SettlementSequence, &t.IsSettled, &t.WithoutDocument, &t.WMSDocNo, &t.ERPDocNo,
+			&t.OutputItemCode, &t.OutputItemName, &t.OutputBatchID, &t.OutputLotNumber, &t.OutputExpiryDate,
 		)
 	})
 }

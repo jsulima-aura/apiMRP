@@ -1,6 +1,6 @@
 # Import ERP w aplikacji MRP — kontrakt API v1
 
-Cel: zaimplementować w MRP ręczny i cykliczny odczyt jedenastu zbiorów z InsERT nexo
+Cel: zaimplementować w MRP ręczny i cykliczny odczyt dwunastu zbiorów z InsERT nexo
 i Asiston. API jest bezstanowe i tylko do odczytu. Nie zapisuje danych do MRP,
 nie uruchamia harmonogramu i nie wymaga od klienta dostępu do MSSQL.
 
@@ -30,6 +30,7 @@ Accept: application/json
 | `/api/v1/wms/lots` | `wms` | Otwarty stan partii magazynowej w Asiston WMS (`qty > 0`) per `(item_code, warehouse_code, batch_id)` do kontroli rozjazdów WMS ↔ ERP |
 | `/api/v1/bom` | `wms` | Składnik nieusuniętej receptury; `?default=true` ogranicza wynik do domyślnych |
 | `/api/v1/production-orders/statuses` | `wms` | Nagłówek nieusuniętego zlecenia, również zakończonego |
+| `/api/v1/production-orders/traceability` | `wms` | Zużycie partii surowców/półproduktów (`input`) oraz wyprodukowane partie wyjść (`output`) w operacjach ZLP do traceability |
 | `/api/v1/production-orders` | `wms` | Zapotrzebowanie materiałowe otwartej pozycji planu lub zlecenia produkcyjnego |
 
 `GET /health` bez tokenu zwraca `200 {"status":"ok"}`. Sprawdza proces, nie bazy ani autoryzację.
@@ -704,6 +705,106 @@ interface ProductionOrderStatus {
   updated_at_utc: Timestamp
 }
 ```
+
+## 5a. Traceability produkcji (WMS/MES) — `/api/v1/production-orders/traceability`
+
+Pełna genealogia partii w produkcji z Asiston WMS/MES: łączy zużycie partii surowców
+i półproduktów (`direction: "input"`) oraz wyprodukowane partie półproduktów i wyrobów
+gotowych (`direction: "output"`) w poszczególnych operacjach zleceń produkcyjnych.
+Kluczem wiersza jest `(transaction_id, batch_id)` (pozycje tej samej partii z wielu
+nośników w obrębie jednej transakcji są zsumowane w `qty`; w rzadkich przypadkach braku
+zapisanej partii na transakcji `batch_id` ma wartość `null`).
+
+```ts
+interface ProductionOrderTraceability {
+  order_id: Int64
+  order_public_id: string
+  order_no: string
+  plan_no: string | null
+  order_type: string | null
+  order_status: string
+  order_start_date: Timestamp | null
+  order_end_date: Timestamp | null
+  final_product_code: string | null
+  final_product_name: string | null
+  final_product_qty: Decimal | null
+  final_product_unit: string | null
+  final_batch_id: Int64 | null
+  final_batch_no: string | null
+  order_operation_id: Int64
+  operation_sequence: string
+  operation_code: string
+  operation_name: string
+  operation_status: string
+  operation_start_date: Timestamp | null
+  operation_end_date: Timestamp | null
+  transaction_id: Int64
+  transaction_date_utc: Timestamp
+  direction: "input" | "output"
+  movement_type: "material" | "semi_finished" | "product"
+  is_final_product: boolean
+  bom_id: Int64 | null
+  output_bom_id: Int64 | null
+  planned_qty: Decimal | null
+  item_code: string
+  item_name: string
+  material_group: string | null
+  item_type: string | null
+  unit: string
+  batch_id: Int64 | null
+  lot_number: string | null
+  expiry_date: CalendarDate | null
+  qty: Decimal
+  warehouse_code: string | null
+  warehouse_name: string | null
+  settlement_sequence: Int64 | null
+  is_settled: boolean
+  without_document: boolean
+  wms_doc_no: string | null
+  erp_doc_no: string | null
+  output_item_code: string | null
+  output_item_name: string | null
+  output_batch_id: Int64 | null
+  output_lot_number: string | null
+  output_expiry_date: CalendarDate | null
+}
+```
+
+Zakres danych i reguły filtrowania:
+- Obejmuje nieusunięte zlecenia (`production_orders.DateDeletedUtc IS NULL`) i wyłącznie
+  rzeczywiste transakcje produkcyjne (`Materials` → `direction: "input"`, `movement_type: "material"`;
+  `SemiFinishedProducts` → `direction: "input"`, `movement_type: "semi_finished"`;
+  `Products` → `direction: "output"`, `movement_type: "product"`). Wewnętrzne transfery
+  magazynowe (`MaterialsTransfer`, `SemiFinishedProductsTransfer` — dokumenty `ZZL`/`QZZL`)
+  są wykluczone, aby nie dublować wydań.
+- Zwracane są zlecenia `finished`, `inproduction` oraz zlecenia `cancelled` **wyłącznie**
+  dla transakcji mających zakończony dokument rozliczeniowy WMS (`is_settled: true`,
+  `wms_doc_no != null`). Anulowane skany bez dokumentu WMS są odfiltrowane, ponieważ
+  te partie wracają na stan i mogą zostać zużyte na kolejnym zleceniu.
+- Dla zleceń `inproduction` w toku operacji (`operation_status: "ongoing"`) skany
+  niezamkniętej jeszcze operacji mają `is_settled: false`, `wms_doc_no: null`, `erp_doc_no: null`.
+
+Budowanie łańcucha traceability w MRP:
+- **1-hop (bez self-joinu)**: dla każdego wiersza `direction: "input"` pola
+  `output_item_code`, `output_item_name`, `output_batch_id`, `output_lot_number` i
+  `output_expiry_date` wskazują produkt i partię wyprodukowaną przez tę samą operację
+  (`output_bom_id` → wyjście `Products` o tym samym `bom_id`), a `final_product_*`
+  i `final_batch_*` wskazują wyrób gotowy i partię końcową całego zlecenia
+  (z uzupełnieniem z rzeczywistego wyjścia `Products`, gdy nagłówek zlecenia nie miał
+  przypisanej partii końcowej).
+- **Wieloetapowe (graf partii między operacjami i zleceniami)**: łącz wiersze
+  `direction: "output"` (`batch_id` lub `(item_code, lot_number)`) z wierszami
+  `direction: "input"` o `movement_type: "semi_finished"` (półprodukt wyprodukowany
+  w operacji `0010` lub na wcześniejszym zleceniu może zostać zużyty w operacji `0030`
+  tego samego lub późniejszego zlecenia).
+- `is_final_product` wynosi `true` dla wierszy `direction: "output"`, których produkt
+  jest wyrobem gotowym zlecenia, oraz `false` dla wyjść półproduktowych i wszystkich wejść.
+- `erp_doc_no` zawiera powiązany numer dokumentu z nexo (z `documents_realizing_documents`):
+  `RW ...` dla wierszy `direction: "input"` i `PW ...` dla wierszy `direction: "output"`
+  (przy wielu dokumentach rozdzielone `; `, lub `null` gdy brak powiązanego dokumentu ERP).
+- `planned_qty` to planowana ilość z linii BOM zlecenia (`production_order_boms.Quantity`)
+  dla całej linii `bom_id` — przy zużyciu wielu partii dla jednego `bom_id` nie sumuj
+  `planned_qty` wielokrotnie.
 
 ## Błędy
 
