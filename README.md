@@ -1,6 +1,7 @@
 # Mostek MRP — InsERT nexo i WMS/MES
 
-Bezstanowe API tylko do odczytu (Go 1.23+). Import ręczny i harmonogram obsługuje MRP.
+Bezstanowe API (Go 1.23+) do odczytu danych ERP/WMS oraz opcjonalnego tworzenia
+dokumentów `MP` (+ powiązanego `MM`) w InsERT nexo przez bramę Sfery. Import ręczny i harmonogram obsługuje MRP.
 Nexo korzysta z docelowych zapytań dla [kartotek](./internal/mrp/sql/items.sql),
 [jednostek miar i przeliczników](./internal/mrp/sql/item_units.sql),
 [partii magazynowych](./internal/mrp/sql/lots.sql), [dostawców](./internal/mrp/sql/suppliers.sql),
@@ -40,6 +41,11 @@ notepad .env
   `QUERY_TIMEOUT_SECONDS` obejmuje cały odczyt, w tym oczekiwanie na połączenie.
   Domyślnie wszystkie trzy limity wynoszą 180 s. `TIMEZONE` ustawia lokalną
   strefę procesu (domyślnie `Europe/Warsaw`); `fetched_at` jest zawsze w UTC.
+- Opcjonalna brama zapisu Sfera nexo (dokumenty `MP`/`MM`): ustaw razem
+  `NEXO_WRITER_BASE_URL` (np. `http://192.168.1.190:5004`) i `NEXO_WRITER_API_KEY`
+  (sekret bez białych znaków) oraz opcjonalnie `NEXO_WRITER_TIMEOUT_SECONDS`
+  (domyślnie `180`). Pozostawienie obu zmiennych pustych uruchamia API wyłącznie
+  w trybie odczytowym `GET`, a trasy zapisu MP zwracają `503 nexo_writer_not_configured`.
 
 ```powershell
 docker compose up --build -d
@@ -50,6 +56,9 @@ docker compose logs -f mrp_erp_api
 Compose przekazuje zmienne z `.env` do procesu. Przy uruchamianiu bez Dockera
 ustaw je w środowisku powłoki. Połączenia są otwierane dopiero przy odczycie;
 `/health` sprawdza proces, nie dostępność baz.
+
+Automatyczne wdrażanie na serwerze Windows przez GitHub Actions (self-hosted runner)
+opisuje [DEPLOY.md](./DEPLOY.md).
 
 ## Cloudflared
 
@@ -69,7 +78,8 @@ Mapowanie portu hosta publikuje API na wszystkich interfejsach; ogranicz dostęp
 [Kontrakt API dla aplikacji MRP](./API-MRP.md) opisuje pola JSON, jednostki,
 obsługę błędów i zasady importu ręcznego oraz cyklicznego.
 
-Wszystkie trasy używają GET. Tylko `/health` nie wymaga nagłówka
+Wszystkie trasy odczytowe używają `GET`, a tworzenie dokumentów `MP` używa `POST`
+(z obowiązkowym nagłówkiem `Idempotency-Key`). Tylko `/health` nie wymaga nagłówka
 `Authorization: Bearer <API_TOKEN>` i zwraca `{"status":"ok"}`.
 
 | Trasa | Źródło | Docelowe dane |
@@ -88,6 +98,8 @@ Wszystkie trasy używają GET. Tylko `/health` nie wymaga nagłówka
 | `/api/v1/nexo/purchase-orders` | nexo | Pozycje wszystkich ZD, statusy dostaw, flagi WMS oraz podsumowanie powiązanych PZ, FZ, KPZ i KFZ |
 | `/api/v1/nexo/purchase-orders/realizations` | nexo | Granularne powiązania pozycji ZD → PZ (→ KPZ) → FZ (ilości, daty, ceny, kwoty, waluty, kursy, korekty KPZ/KFZ) |
 | `/api/v1/nexo/purchase-orders/corrections` | nexo | Pozycje wszystkich nieusuniętych korekt KPZ i KFZ z powiązaniami do ZD, PZ i FZ |
+| `POST /api/v1/nexo/inter-warehouse-receipts` | nexo (Sfera) | Utworzenie jednokrokowego dokumentu `MP` (+ powiązanego `MM`) z obsługą idempotencji i partii |
+| `GET /api/v1/nexo/inter-warehouse-receipts/operations/{idempotencyKey}` | nexo (Sfera) | Sprawdzenie statusu operacji utworzenia `MP` po kluczu idempotencji |
 
 BOM: każdy wiersz to materiał lub półprodukt nieusuniętej receptury.
 `status` określa `approved` i `archived`. `?default=true` wybiera `is_default: true`,

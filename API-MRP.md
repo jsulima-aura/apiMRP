@@ -1,8 +1,9 @@
 # Import ERP w aplikacji MRP — kontrakt API v1
 
 Cel: zaimplementować w MRP ręczny i cykliczny odczyt trzynastu zbiorów z InsERT nexo
-i Asiston. API jest bezstanowe i tylko do odczytu. Nie zapisuje danych do MRP,
-nie uruchamia harmonogramu i nie wymaga od klienta dostępu do MSSQL.
+i Asiston oraz tworzenie dokumentów przesunięcia międzymagazynowego (`MP` + powiązane `MM`)
+w InsERT nexo przez bramę Sfery. API jest bezstanowe, nie zapisuje danych do MRP,
+nie uruchamia harmonogramu i nie wymaga od klienta dostępu do MSSQL ani sieci LAN nexo.
 
 ## Połączenie
 
@@ -33,6 +34,14 @@ Accept: application/json
 | `/api/v1/production-orders/statuses` | `wms` | Nagłówek nieusuniętego zlecenia, również zakończonego |
 | `/api/v1/production-orders/traceability` | `wms` | Zużycie partii surowców/półproduktów (`input`) oraz wyprodukowane partie wyjść (`output`) w operacjach ZLP do traceability |
 | `/api/v1/production-orders` | `wms` | Zapotrzebowanie materiałowe otwartej pozycji planu lub zlecenia produkcyjnego |
+
+Operacje zapisu i sprawdzania statusu w InsERT nexo (przez wewnętrzną bramę Sfery,
+wymagają tego samego nagłówka `Authorization: Bearer <ERP_API_TOKEN>`):
+
+| Metoda i trasa | Opis |
+|---|---|
+| `POST /api/v1/nexo/inter-warehouse-receipts` | Utworzenie jednokrokowego dokumentu `MP` (+ powiązanego `MM`) w Subiekt nexo PRO (wymaga nagłówka `Idempotency-Key`) |
+| `GET /api/v1/nexo/inter-warehouse-receipts/operations/{idempotencyKey}` | Sprawdzenie statusu operacji utworzenia `MP` po `Idempotency-Key` (m.in. po timeoutcie / `503` / `409`) |
 
 `GET /health` bez tokenu zwraca `200 {"status":"ok"}`. Sprawdza proces, nie bazy ani autoryzację.
 **Pomiń `/api/v1/wms/stock`**: to niegotowa trasa zwracająca pustą tablicę.
@@ -881,7 +890,131 @@ Budowanie łańcucha traceability w MRP:
   dla całej linii `bom_id` — przy zużyciu wielu partii dla jednego `bom_id` nie sumuj
   `planned_qty` wielokrotnie.
 
-## Błędy
+## 6. Tworzenie dokumentu MP (+ powiązanego MM) — `POST /api/v1/nexo/inter-warehouse-receipts`
+
+Mostek udostępnia bezpieczny zapis dokumentów **Przyjęcia międzymagazynowego (`MP`)**
+wraz ze sparowanym **Wydaniem międzymagazynowym (`MM`)** w Subiekt nexo PRO poprzez
+wewnętrzną bramę Sfery. Klient MRP używa tego samego adresu bazowego i tokenu
+`Authorization: Bearer <ERP_API_TOKEN>` — mostek po stronie serwera dodaje klucz
+`X-Api-Key` i przekazuje wywołanie do bramy Sfery.
+
+W przeciwieństwie do tras odczytowych `GET`, trasy operacyjne MP zwracają pojedynczy
+obiekt zasobu (bez koperty `{source, fetched_at, count, data}`), zachowując konwencję
+`snake_case`, `Decimal` jako string w odpowiedzi oraz `null` dla brakujących wartości.
+
+### Nagłówki HTTP
+
+- `Authorization: Bearer <ERP_API_TOKEN>` — **wymagany**.
+- `Content-Type: application/json` — **wymagany** dla `POST`.
+- `Idempotency-Key: <klucz>` — **wymagany** dla `POST`, format `^[A-Za-z0-9_.:-]{1,128}$`
+  (z wyłączeniem `"."` i `".."`), np. `mrp-mp-12345`. Przy ponowieniach dla tej samej
+  operacji w MRP **musi** pozostać identyczny.
+- `X-Correlation-Id: <id>` — opcjonalny, zalecany (format `^[A-Za-z0-9_.:-]{1,128}$`);
+  przekazywany do bramy Sfery i zwracany w nagłówku odpowiedzi.
+
+> **Ważne:** nieznane pola JSON są odrzucane kodem `400 Bad Request`.
+> Rekomendowany timeout klienta HTTP: `60–180 s` (zapisy w Sferze nexo są kolejkowane jednowątkowo).
+
+### Żądanie (`POST /api/v1/nexo/inter-warehouse-receipts`)
+
+```ts
+interface CreateInterWarehouseReceiptRequest {
+  source_warehouse_symbol: string
+  destination_warehouse_symbol: string
+  items: InterWarehouseReceiptItemRequest[] // 1..500 pozycji
+  document_date?: string | null             // YYYY-MM-DD
+  external_reference?: string | null        // max 100 znaków
+  notes?: string | null                     // max 2000 znaków
+  category_name?: string | null             // max 100 znaków
+  status?: "received" | "issued" | "reserved" | "partially_reserved" | "deferred" | null
+  subtitle?: string | null                  // max 200 znaków
+}
+
+interface InterWarehouseReceiptItemRequest {
+  symbol?: string | null                    // kod kartoteki (item_code z /api/v1/nexo/items)
+  asortyment_id?: Int64 | null              // > 0; dokładnie jedno z symbol albo asortyment_id
+  quantity: Decimal | number                // > 0 (akceptuje string Decimal, np. "10.5", lub liczbę JSON)
+  unit_symbol?: string | null
+  description?: string | null
+  batches?: InterWarehouseReceiptBatchRequest[] | null
+}
+
+interface InterWarehouseReceiptBatchRequest {
+  delivery_code: string
+  quantity: Decimal | number                // > 0
+  expiration_date?: string | null           // YYYY-MM-DD
+}
+```
+
+Zasady walidacji pól:
+- `source_warehouse_symbol` i `destination_warehouse_symbol` — wymagane, niepuste; muszą być różne (ten sam magazyn daje `422` `same_warehouse`).
+- `items` — wymagane, od `1` do `500` pozycji:
+  - dokładnie **jedno** z `symbol` albo `asortyment_id` (`> 0`), nigdy oba naraz ani żadne,
+  - `quantity` > `0` (wysyłane do Sfery z pełną precyzją dziesiętną bez konwersji `float`),
+  - `batches` — opcjonalne; pominięcie lub `null` oznacza automatyczny dobór partii FIFO/FEFO w nexo; jeśli podane jako tablica, musi być niepusta, bez duplikatów `(delivery_code, expiration_date)` na danej pozycji, a **dokładna suma `batches[].quantity` musi równać się `quantity` pozycji**.
+- `status` — opcjonalny (`received` = przyjęcie na docelowym + wydanie na źródłowym; `issued` = tylko wydanie na źródłowym; `reserved` = rezerwacja dostaw na źródłowym; `partially_reserved` = częściowa rezerwacja dostaw na źródłowym; `deferred` = odłożony, bez skutku magazynowego; pominięcie/`null` = domyślny status `MP` z konfiguracji nexo).
+
+### Odpowiedź `201 Created`
+
+```ts
+interface InterWarehouseReceipt {
+  nexo_id: Int64
+  document_number: string
+  linked_mm_nexo_id: Int64 | null
+  linked_mm_document_number: string | null
+  source_warehouse_symbol: string
+  destination_warehouse_symbol: string
+  status: string
+  net_total: Decimal | null
+  gross_total: Decimal | null
+  currency: string | null
+  document_date: string | null              // YYYY-MM-DD
+}
+```
+
+### Status operacji — `GET /api/v1/nexo/inter-warehouse-receipts/operations/{idempotencyKey}`
+
+Służy do bezpiecznej weryfikacji wyniku operacji po timeoutcie (`504`), błędzie `503`
+lub konflikcie `409` (`pending` / `uncertain`).
+
+Odpowiedź `200 OK`:
+
+```ts
+interface InterWarehouseReceiptOperation {
+  status: "pending" | "created" | "not_created" | "uncertain"
+  nexo_id: Int64 | null
+  document_number: string | null
+  linked_mm_nexo_id: Int64 | null
+  linked_mm_document_number: string | null
+  error: string | Record<string, unknown> | null
+  errors: unknown[]
+}
+```
+
+Jeśli operacja dla podanego klucza nie została zarejestrowana, API zwraca `404 Not Found`.
+
+### Błędy i zasady ponawiania (trasy MP)
+
+Wszystkie odpowiedzi błędów zawierają pole `error` (string) oraz — jeśli brama Sfery
+zwróciła dodatkowe metadane (np. `retryable`, `errors`, `message`) — przekazują je
+w pełnym zakresie po konwersji kluczy na `snake_case`.
+
+| HTTP | `error` / znaczenie | Reakcja klienta MRP |
+|---|---|---|
+| `201` | Utworzono dokument (lub wynik z cache idempotencji) | Zapisz `nexo_id`, `document_number`, `linked_mm_nexo_id`, `linked_mm_document_number`. |
+| `400` | `invalid_idempotency_key`, `invalid_correlation_id`, `invalid_request`, `validation_error` (nieznane pole JSON lub błąd walidacji payloadu) | Nie ponawiaj automatycznie — popraw żądanie na podstawie `errors[]` / `message`. |
+| `401` | `unauthorized` | Błędny `ERP_API_TOKEN` po stronie klienta MRP. |
+| `404` | `not_found` / `operation_not_found` (na `GET .../operations/{key}`) | Operacja nie została zarejestrowana w bramie Sfery — można bezpiecznie ponowić `POST` z tym samym `Idempotency-Key`. |
+| `409` | `payload_mismatch` / `pending` / `uncertain` | Dla `pending` odpytaj `GET .../operations/{key}`; dla `uncertain` **nie wysyłaj nowego klucza** bez ręcznej weryfikacji w nexo. |
+| `413` | `request_too_large` | Payload przekroczył limit 2 MiB — podziel dokument na mniejsze partie. |
+| `422` (`retryable: true`) | `insufficient_stock` lub `batch_not_found` | Klucz idempotencji został zwolniony — można ponowić z tym samym `Idempotency-Key` po uzupełnieniu stanu/partii. |
+| `422` (`retryable: false`) | `unknown_warehouse`, `same_warehouse`, `unknown_category`, `unknown_assortment`, `unknown_unit`, `batch_allocation_not_allowed`, `validation` | Błąd trwały — wyświetl `errors[]` użytkownikowi i popraw dane. |
+| `429` | `rate_limited` / przekroczono limit zapytań/min | Odczekaj liczbę sekund z nagłówka `Retry-After` i ponów z tym samym `Idempotency-Key`. |
+| `502` | `nexo_writer_auth_error` / `nexo_writer_invalid_response` | Błąd konfiguracji klucza `NEXO_WRITER_API_KEY`, allowlisty IP lub odpowiedzi bramy Sfery po stronie serwera mostka. |
+| `503` | `nexo_writer_not_configured` (brak `NEXO_WRITER_*` w `.env`) lub błąd techniczny `NexoWriter`/Sfery (`nexo_writer_unavailable` itp.) | Dla `nexo_writer_not_configured` skonfiguruj `.env` na serwerze; w pozostałych przypadkach sprawdź `GET .../operations/{key}`. |
+| `504` | `nexo_writer_timeout` | Przekroczony timeout zapisu — **zawsze** sprawdź `GET .../operations/{key}` przed ewentualnym ponowieniem (`404` → ponów, `created` → zapisz wynik, `uncertain` → weryfikacja ręczna w nexo). |
+
+## Błędy (trasy odczytowe GET)
 
 API odpowiada np. `{"error":"database_error"}`. Pośrednik HTTP może zwrócić
 inny format, np. HTML. Sprawdź status i typ odpowiedzi przed parsowaniem.

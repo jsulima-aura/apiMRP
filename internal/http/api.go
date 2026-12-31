@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"mrp-erp-api/internal/mrp"
+	"mrp-erp-api/internal/nexowriter"
 )
 
 type Repository interface {
@@ -29,7 +30,32 @@ type Repository interface {
 	PurchaseOrderCorrections(context.Context) ([]mrp.PurchaseOrderCorrection, error)
 }
 
-func New(repo Repository, token string, timeout time.Duration) http.Handler {
+type NexoWriter interface {
+	Timeout() time.Duration
+	CreateInterWarehouseReceipt(context.Context, nexowriter.CreateInterWarehouseReceiptRequest, nexowriter.RequestMeta) (nexowriter.InterWarehouseReceipt, nexowriter.ResponseMeta, error)
+	GetInterWarehouseReceiptOperation(context.Context, string, nexowriter.RequestMeta) (nexowriter.InterWarehouseReceiptOperation, nexowriter.ResponseMeta, error)
+}
+
+type Option func(*options)
+
+type options struct {
+	nexoWriter NexoWriter
+}
+
+func WithNexoWriter(w NexoWriter) Option {
+	return func(o *options) {
+		o.nexoWriter = w
+	}
+}
+
+func New(repo Repository, token string, timeout time.Duration, opts ...Option) http.Handler {
+	var o options
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&o)
+		}
+	}
+
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/v1/bom", bomHandler(repo, timeout))
 	api.HandleFunc("GET /api/v1/production-orders", fetch("wms", timeout, repo.ProductionOrders))
@@ -45,6 +71,10 @@ func New(repo Repository, token string, timeout time.Duration) http.Handler {
 	api.HandleFunc("GET /api/v1/nexo/purchase-orders", fetch("nexo", timeout, repo.PurchaseOrders))
 	api.HandleFunc("GET /api/v1/nexo/purchase-orders/realizations", fetch("nexo", timeout, repo.PurchaseOrderRealizations))
 	api.HandleFunc("GET /api/v1/nexo/purchase-orders/corrections", fetch("nexo", timeout, repo.PurchaseOrderCorrections))
+	api.HandleFunc("POST /api/v1/nexo/inter-warehouse-receipts", createInterWarehouseReceiptHandler(o.nexoWriter))
+	api.HandleFunc("/api/v1/nexo/inter-warehouse-receipts", methodNotAllowed("POST"))
+	api.HandleFunc("GET /api/v1/nexo/inter-warehouse-receipts/operations/{idempotencyKey}", getInterWarehouseReceiptOperationHandler(o.nexoWriter))
+	api.HandleFunc("/api/v1/nexo/inter-warehouse-receipts/operations/{idempotencyKey}", methodNotAllowed("GET, HEAD"))
 	api.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
@@ -59,6 +89,13 @@ func New(repo Repository, token string, timeout time.Duration) http.Handler {
 		writeJSON(w, 200, map[string]string{"status": "ok"})
 	})
 	return logging(mux)
+}
+
+func methodNotAllowed(allow string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Allow", allow)
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+	}
 }
 
 func bomHandler(repo Repository, timeout time.Duration) http.HandlerFunc {

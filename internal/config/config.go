@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -13,6 +14,17 @@ type Config struct {
 	QueryTimeout time.Duration
 	Location     *time.Location
 	Nexo, WMS    Database
+	NexoWriter   NexoWriter
+}
+
+type NexoWriter struct {
+	BaseURL string
+	APIKey  string
+	Timeout time.Duration
+}
+
+func (n NexoWriter) Enabled() bool {
+	return n.BaseURL != ""
 }
 
 type Database struct {
@@ -41,7 +53,42 @@ func Load() (Config, error) {
 		return c, err
 	}
 	c.WMS, err = database("WMS_MSSQL_")
+	if err != nil {
+		return c, err
+	}
+	c.NexoWriter, err = nexoWriter()
 	return c, err
+}
+
+func nexoWriter() (NexoWriter, error) {
+	baseURL := strings.TrimSpace(os.Getenv("NEXO_WRITER_BASE_URL"))
+	apiKey := os.Getenv("NEXO_WRITER_API_KEY")
+
+	timeoutVal, err := timeout("NEXO_WRITER_TIMEOUT_SECONDS")
+	if err != nil {
+		return NexoWriter{}, err
+	}
+
+	if baseURL == "" && apiKey == "" {
+		return NexoWriter{Timeout: timeoutVal}, nil
+	}
+	if baseURL == "" || apiKey == "" {
+		return NexoWriter{}, fmt.Errorf("NEXO_WRITER_BASE_URL and NEXO_WRITER_API_KEY must both be set or both empty")
+	}
+	if strings.ContainsAny(apiKey, " \r\n\t") {
+		return NexoWriter{}, fmt.Errorf("NEXO_WRITER_API_KEY must not contain whitespace")
+	}
+
+	parsed, err := url.Parse(baseURL)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return NexoWriter{}, fmt.Errorf("invalid NEXO_WRITER_BASE_URL")
+	}
+
+	return NexoWriter{
+		BaseURL: strings.TrimRight(baseURL, "/"),
+		APIKey:  apiKey,
+		Timeout: timeoutVal,
+	}, nil
 }
 
 func database(prefix string) (Database, error) {
